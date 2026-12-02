@@ -4,7 +4,7 @@ use super::*;
 use kaspa_consensus_core::constants::MAX_SOMPI;
 use serde::Deserialize;
 
-pub(super) const USAGE: &str = "receive-vault [--assemble SIGNED_JSON TXID INDEX CURRENT_VALUE [RECEIVER_TXID RECEIVER_INDEX RECEIVER_VALUE RECEIVER_GUARD RECEIVER_MIN_RECEIVE]]";
+pub(super) const USAGE: &str = "receive-vault [--inbox-demo [--request-out FILE] | --assemble SIGNED_JSON TXID INDEX CURRENT_VALUE [RECEIVER_TXID RECEIVER_INDEX RECEIVER_VALUE RECEIVER_GUARD RECEIVER_MIN_RECEIVE]]";
 
 #[derive(Deserialize)]
 struct WalletSignature {

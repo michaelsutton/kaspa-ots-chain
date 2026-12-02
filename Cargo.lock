@@ -1930,6 +1930,7 @@ dependencies = [
  "kaspa-txscript",
  "serde",
  "serde_json",
+ "silverscript-abi",
  "tempfile",
 ]
 

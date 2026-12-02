@@ -1,0 +1,26 @@
+// An ordinary P2SH address for a KCO2 vault. The destination ID survives
+// owner-key rotation. The current guard and outpoint are discovered at sweep.
+state InboxState {
+    byte[32] vault_id;
+}
+
+actor Inbox owns InboxState {
+    entry sweep() emits none {
+        // One inbox per sweep: these two inputs uniquely identify the deposit
+        // and the balance increase it can claim. Other inputs may fund fees.
+        require(this.activeInputIndex == 0);
+        byte[32] zero = byte[32](vault_id ^ vault_id);
+        require(OpInputCovenantId(0) == zero);
+        require(vault_id != zero);
+        require(OpInputCovenantId(1) == vault_id);
+        require(OpAuthOutputCount(1) == 1);
+        int credited = OpAuthOutputIdx(1, 0);
+        require(tx.outputs[credited].scriptPubKey == tx.inputs[1].scriptPubKey);
+        // An external sponsor may contribute extra to meet the vault minimum.
+        require(tx.outputs[credited].value - tx.inputs[1].value >= self.value);
+    }
+}
+
+app DepositInbox {
+    actor Inbox;
+}

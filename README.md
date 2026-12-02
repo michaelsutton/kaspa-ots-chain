@@ -1,6 +1,13 @@
 # Kaspa Chain OTS
 
-A Kaspa vault can **receive KAS while its owner is offline and keep the same one-time key**. Sending KAS uses one hash-based signature and advances a 32-byte guard. The payee can be chosen after funding. Both operations run in Argent and SilverScript on Rusty Kaspa's covenant VM.
+A Kaspa wallet can pay this vault through **one reusable deposit address**. The payer pastes a normal Kaspa address and sends KAS. The recipient can be offline. A public sweep moves the full payment into the recipient's current vault, even if the owner spent from the vault and rotated its one-time key in the meantime. Receiving consumes zero owner signatures. Sending from the vault consumes one.
+
+```text
+Ordinary wallet ── pay the stable address ──► Inbox ── sponsored sweep ──► Live vault
+Covenant-aware wallet ──────────────────── direct borrowed receive ───► Live vault
+```
+
+The deposit address commits to the vault's authenticated covenant ID. Share this address with payers. The live Vault P2SH address identifies a different script that requires its input to carry a covenant binding. The Inbox redeem script is **102 bytes**. The measured sponsored sweep fits **32 times per otherwise empty block** for independent vaults. [Deposit address, wallet workflow and measurements](docs/deposit-inbox.md)
 
 The **KCO2 receive vault** borrows the recipient's existing UTXO, recreates its exact script and guard, and requires its balance to grow by at least a public minimum. A sender vault can pay a recipient vault by covenant ID and verify the actual increase. An owner can also pay an ordinary script or issue a claimable receipt under the sender's ID. The wallet signs an exact local debit. If a deposit wins a race with an outgoing payment, the wallet can rebuild that payment with the original proof. [Receive contract and transaction diagrams](docs/receive-vault.md) · [Offline wallet](docs/receive-wallet.md) · [Donor API](docs/donor.md)
 
@@ -37,12 +44,13 @@ Run the demo, the baseline and the tests inside `kaspa-chain-ots`.
 
 ```sh
 cargo run --locked
+cargo run --locked --bin receive-vault -- --inbox-demo
 cargo run --locked --bin receive-vault
 cargo run --locked -- --lamport
 cargo test --locked
 ```
 
-The default demo measures KCO1. The receive-vault demo executes a funded deposit, a rebased payment, a two-vault batch, a receipt claim and a vault-to-vault transfer. Funding and sponsor keys in the demos are public fixtures. The Lamport command executes the comparison vault on the original payment shape. The build writes portable compiler artifacts and plain SilverScript under `build/`. A cached workspace can use `--offline --target-dir ../argent-lang/argent/target` as Cargo options.
+Start with `--inbox-demo` for the wallet experience. It sends a conventional payment to a testnet-format deposit address, rotates the owner's key, then sweeps the pending payment into the new live vault using a separate sponsor. The default binary measures KCO1. The other two demos exercise direct KCO2 transfers and the packed Lamport comparison. Funding and sponsor keys in the demos are public fixtures. The build writes portable compiler artifacts and plain SilverScript under `build/`. A cached workspace can use `--offline --target-dir ../argent-lang/argent/target` as Cargo options.
 
 ## How a KCO1 payment works
 
@@ -57,6 +65,7 @@ The signature itself is 2,080 bytes for the 64 chain values and salt. The remain
 
 | Question | Source |
 | --- | --- |
+| What address can I give an ordinary Kaspa wallet? | [Deposit and sweep guide](docs/deposit-inbox.md) · [Inbox contract](contracts/deposit_inbox.ag) · [Generated SilverScript](contracts/generated/deposit/Inbox.sil) |
 | How does borrowing work for native KAS? | [KCO2 Argent vault](contracts/receive_vault.ag) · [generated SilverScript](contracts/generated/receive/Vault.sil) · [deposit, spend and replay rules](docs/receive-vault.md) |
 | What does the original compact payment enforce? | [KCO1 Argent vault](contracts/chain_vault.ag) · [generated SilverScript](contracts/generated/Vault.sil) · [transaction profile](docs/spend.md) |
 | How are secrets generated and signatures verified? | [Rust implementation](src/ots.rs) · [algorithm, test vector and literature](docs/cryptography.md) |

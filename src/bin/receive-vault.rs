@@ -3,6 +3,8 @@
 
 #[path = "receive_vault/assemble.rs"]
 mod assemble;
+#[path = "receive_vault/inbox_demo.rs"]
+mod inbox_demo;
 
 use std::{collections::BTreeMap, error::Error, path::Path};
 
@@ -68,13 +70,16 @@ impl Funding {
         }
     }
 
-    fn append<'a>(&self, context: TxContext<'a>) -> TxContext<'a> {
-        let unlock = InputSigScript::with_transaction(|tx, index| {
+    fn unlock() -> InputSigScript<'static> {
+        InputSigScript::with_transaction(|tx, index| {
             let mut secret = [0; 32];
             secret[31] = 1;
             sign_input(&tx.as_verifiable(), index, &secret, SIG_HASH_ALL)
-        });
-        context.input(self.point, self.entry.clone(), unlock, 0)
+        })
+    }
+
+    fn append<'a>(&self, context: TxContext<'a>) -> TxContext<'a> {
+        context.input(self.point, self.entry.clone(), Self::unlock(), 0)
     }
 }
 
@@ -597,6 +602,13 @@ fn scenario(artifact: &Artifact) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if let Some((command, args)) = args.split_first() {
+        if command == "--inbox-demo" {
+            return match args {
+                [] => inbox_demo::run(None),
+                [flag, file] if flag == "--request-out" => inbox_demo::run(Some(Path::new(file))),
+                _ => Err(assemble::USAGE.into()),
+            };
+        }
         if command == "--assemble" {
             return assemble::run(args);
         }

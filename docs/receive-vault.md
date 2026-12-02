@@ -2,6 +2,8 @@
 
 Alice can put her KAS in one UTXO, give Bob its public receive details and go offline. Bob spends that UTXO together with his own funds. Alice's covenant lets him replace it once, with the exact same script and at least her chosen minimum increase in KAS. When Alice pays someone, she authorizes an exact debit with one hash-based signature and changes her guard. Key consumption follows outgoing payments.
 
+For an ordinary wallet, Alice shares the **deposit inbox address**. Bob sends a conventional payment. Later, any sweeper can fold that output into Alice's latest Vault using the same borrowed-receive entry described here. This adds a second transaction and lets independent payers send to the address without racing for Alice's current outpoint. [Stable deposit address](deposit-inbox.md)
+
 ```text
                         Alice's live Vault
                         100 KAS, guard G
