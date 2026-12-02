@@ -1,0 +1,23 @@
+[package]
+name = "kaspa-chain-ots"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94.0"
+description = "A hash-chain one-time signature vault for Kaspa covenants"
+publish = false
+default-run = "kaspa-chain-ots"
+
+[dependencies]
+argent = { path = "../argent-lang/argent" }
+argent-runtime = { path = "../argent-lang/argent/crates/argent-runtime" }
+blake3 = "1.8.5"
+getrandom = "0.2"
+hex = "0.4"
+kaspa-addresses = "=2.1.0"
+kaspa-consensus-core = "=2.1.0"
+kaspa-txscript = "=2.2.0"
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+tempfile = "3"

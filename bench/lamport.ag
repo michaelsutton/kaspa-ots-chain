@@ -1,0 +1,67 @@
+// Comparison vault. Each pair in the witness contains one secret and the
+// opposite public hash in canonical 0,1 order. Bits are read LSB first.
+state VaultState {
+    byte[32] guard;
+}
+
+fn recover_key(byte[32] digest, byte[] proof) -> byte[32] {
+    require(proof.length == 16384);
+    byte[] ends = byte[]("KLP1/pk");
+    for (i, 0, 32, 32) {
+        int octet = unsigned(digest[i]);
+        // Slice the 16 KiB witness once per digest byte. Both temporary
+        // buffers stay at or below 512 bytes across the eight bit openings.
+        byte[] openings = proof.slice(i * 512, (i + 1) * 512);
+        byte[] block = byte[]("");
+        for (j, 0, 8, 8) {
+            int offset = j * 64;
+            byte[] left = openings.slice(offset, offset + 32);
+            byte[] right = openings.slice(offset + 32, offset + 64);
+            if (octet % 2 == 0) {
+                left = byte[](blake3(left));
+            } else {
+                right = byte[](blake3(right));
+            }
+            block = byte[](block + left + right);
+            octet = octet / 2;
+        }
+        ends = byte[](ends + block);
+    }
+    return blake3(ends);
+}
+
+actor Vault owns VaultState {
+    entry pay(byte[32] previous, byte[] proof) emits next: Vault {
+        require(tx.version == 1);
+        require(tx.inputs.length == 1);
+        require(tx.outputs.length == 2);
+        require(OpTxLockTime() == 0);
+        require(OpTxInputSeq(0) == byte[8](0x0000000000000000));
+        require(OpTxSubnetId() == byte[20](0x0000000000000000000000000000000000000000));
+        require(OpTxGas() == 0);
+        require(OpTxPayloadLen() == 0);
+        byte[32] zero = byte[32](0x0000000000000000000000000000000000000000000000000000000000000000);
+        require(OpInputCovenantId(0) != zero);
+        require(OpAuthOutputIdx(0, 0) == 0);
+        require(OpOutputCovenantId(1) == zero);
+        require(previous != zero);
+
+        byte[] transcript = byte[](tx.inputs[0].outpointTxId
+            + (tx.inputs[0].outpointIndex as byte[8]) + (self.value as byte[8])
+            + previous + (tx.outputs[0].value as byte[8])
+            + (tx.outputs[1].value as byte[8]) + tx.outputs[1].scriptPubKey);
+        byte[32] digest = blake3(byte[](byte[]("KLP1/msg") + transcript));
+        byte[32] pk = recover_key(digest, proof);
+        byte[32] ordinary = blake3(byte[](byte[]("KCO1/link") + previous + pk));
+        if (ordinary != guard) {
+            require(blake3(byte[](byte[]("KCO1/link") + zero + pk)) == guard);
+        }
+        VaultState updated = { guard: previous };
+        unrestricted(next.value);
+        become next <- Vault(updated);
+    }
+}
+
+app LamportVault {
+    actor Vault;
+}

@@ -1,0 +1,83 @@
+pragma silverscript ^0.1.0;
+
+contract Vault(byte[32] init_guard) {
+    byte[32] guard = init_guard;
+
+    function endpoint(byte[32] gen__glob_node, int gen__glob_digit): byte[32] {
+        byte[32] gen__glob_x = gen__glob_node;
+        if (gen__glob_digit % 2 == 0) {
+            gen__glob_x = blake3(byte[](gen__glob_x));
+        }
+        if (gen__glob_digit % 4 < 2) {
+            gen__glob_x = blake3(byte[](blake3(byte[](gen__glob_x))));
+        }
+        if (gen__glob_digit % 8 < 4) {
+            gen__glob_x = blake3(byte[](blake3(byte[](blake3(byte[](blake3(byte[](gen__glob_x))))))));
+        }
+        if (gen__glob_digit < 8) {
+            gen__glob_x = blake3(byte[](blake3(byte[](blake3(byte[](blake3(byte[](gen__glob_x))))))));
+            gen__glob_x = blake3(byte[](blake3(byte[](blake3(byte[](blake3(byte[](gen__glob_x))))))));
+        }
+        return(gen__glob_x);
+    }
+
+    function nibble_sum(byte[7] gen__glob_digits): int {
+        byte[7] gen__glob_low = gen__glob_digits & byte[7](0x0f0f0f0f0f0f0f);
+        int gen__glob_low_value = int(byte[8](byte[](gen__glob_low + byte[1](0x00))));
+        int gen__glob_value = int(byte[8](byte[](gen__glob_digits + byte[1](0x00))));
+        int gen__glob_result = (gen__glob_value + 15 * gen__glob_low_value) / 16 % 255;
+        return(gen__glob_result);
+    }
+
+    function recover_key(byte[32] gen__glob_digest, byte[] gen__glob_proof): byte[32] {
+        require(gen__glob_proof.length == 2048);
+        int gen__glob_sum = nibble_sum(byte[7](gen__glob_digest.slice(0, 7)));
+        gen__glob_sum = gen__glob_sum + nibble_sum(byte[7](gen__glob_digest.slice(7, 14)));
+        gen__glob_sum = gen__glob_sum + nibble_sum(byte[7](gen__glob_digest.slice(14, 21)));
+        gen__glob_sum = gen__glob_sum + nibble_sum(byte[7](gen__glob_digest.slice(21, 28)));
+        gen__glob_sum = gen__glob_sum + nibble_sum(byte[7](byte[](gen__glob_digest.slice(28, 32) + byte[3](0x000000))));
+        require(gen__glob_sum == 480);
+        byte[] gen__glob_ends = byte[]("KCO1/pk");
+        for (gen__glob_group, 0, 4, 4) {
+            byte[] gen__glob_group_ends = byte[]("");
+            byte[] gen__glob_digits = gen__glob_digest.slice(8 * gen__glob_group, 8 * gen__glob_group + 8);
+            byte[] gen__glob_nodes = gen__glob_proof.slice(512 * gen__glob_group, 512 * gen__glob_group + 512);
+            for (gen__glob_i, 0, 8, 8) {
+                int gen__glob_pair = unsigned(gen__glob_digits[gen__glob_i]);
+                int gen__glob_offset = 64 * gen__glob_i;
+                byte[32] gen__glob_high_node = byte[32](gen__glob_nodes.slice(gen__glob_offset, gen__glob_offset + 32));
+                byte[32] gen__glob_low_node = byte[32](gen__glob_nodes.slice(gen__glob_offset + 32, gen__glob_offset + 64));
+                gen__glob_group_ends = byte[](gen__glob_group_ends + endpoint(gen__glob_high_node, gen__glob_pair / 16) + endpoint(gen__glob_low_node, gen__glob_pair % 16));
+            }
+            gen__glob_ends = byte[](gen__glob_ends + gen__glob_group_ends);
+        }
+        return(blake3(gen__glob_ends));
+    }
+
+    entry pay(byte[32] previous, byte[32] salt, byte[] proof) {
+        require(OpAuthOutputCount(this.activeInputIndex) == 1);
+        int gen__next_output_idx = OpAuthOutputIdx(this.activeInputIndex, 0);
+        require(tx.version == 1);
+        require(tx.inputs.length == 1);
+        require(tx.outputs.length == 2);
+        require(OpTxLockTime() == 0);
+        require(OpTxInputSeq(0) == byte[8](0x0000000000000000));
+        require(OpTxSubnetId() == byte[20](0x0000000000000000000000000000000000000000));
+        require(OpTxGas() == 0);
+        require(OpTxPayloadLen() == 0);
+        byte[32] zero = byte[32](0x0000000000000000000000000000000000000000000000000000000000000000);
+        require(OpInputCovenantId(0) != zero);
+        require(OpAuthOutputIdx(0, 0) == 0);
+        require(OpOutputCovenantId(1) == zero);
+        require(previous != zero);
+        byte[] transcript = byte[](tx.inputs[0].outpointTxId + tx.inputs[0].outpointIndex as byte[8] + tx.inputs[this.activeInputIndex].value as byte[8] + previous + tx.outputs[0].value as byte[8] + tx.outputs[1].value as byte[8] + tx.outputs[1].scriptPubKey);
+        byte[32] digest = blake3(byte[](byte[]("KCO1/msg") + salt + transcript));
+        byte[32] pk = recover_key(digest, proof);
+        byte[32] ordinary = blake3(byte[](byte[]("KCO1/link") + previous + pk));
+        if (ordinary != guard) {
+            require(blake3(byte[](byte[]("KCO1/link") + zero + pk)) == guard);
+        }
+        State updated = State {guard: previous};
+        validateOutputState(gen__next_output_idx, updated);
+    }
+}
