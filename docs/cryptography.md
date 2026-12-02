@@ -1,22 +1,77 @@
-# The one-time signature in KCO1
+# The BLAKE3 one-time signature in KCO1 and KCO2
+
+**Forging a fresh payment authorization under an honestly generated one-time key reduces to distinguishing keyed BLAKE3 from a random function, finding a collision in ordinary BLAKE3, or inverting a BLAKE3 chain step at one of the first fifteen depths.** The reduction covers a quantum attacker that observes the public guard and can request a signature for one classical payment of its choice. [Reduction and single-key bound](#reduction-to-blake3)
 
 A signing key has a 32-byte secret seed and a 32-byte public commitment. The signature has a 32-byte salt and 64 chain values of 32 bytes each, totaling 2,080 bytes. A 32-byte predecessor authenticates the next key in the covenant sequence. These 2,112 bytes count cryptographic material only. The redeem script, ABI framing, application data and transaction fields have separate costs.
 
 ## Wire algorithm
 
-`H` is BLAKE3 with a 32-byte output. `K(key, data)` is BLAKE3 keyed hashing with a 32-byte key and output. Strings in double quotes are literal ASCII without a trailing zero. Concatenation preserves the order shown. An index occupies exactly one unsigned byte. A counter occupies eight unsigned little-endian bytes.
+`H` is ordinary BLAKE3 with a 32-byte output. `K(key, data)` is BLAKE3's keyed mode with a 32-byte key and output. Strings in double quotes are literal ASCII without a trailing zero. Concatenation preserves the order shown. An index occupies exactly one unsigned byte. A counter occupies eight unsigned little-endian bytes. [BLAKE3 reference implementation and specification](https://github.com/BLAKE3-team/BLAKE3)
 
-1. Generate a uniform, secret, independent 32-byte seed for each one-time key. For chain index `i = 0..63`, compute the start `x[i] = K(seed, "KCO1/start" || u8(i))`. Apply `H` fifteen times to obtain each endpoint. Hash the ordered endpoints together as `pk = H("KCO1/pk" || end[0] || ... || end[63])`.
-2. The contract and signer agree on an unambiguous canonical transaction transcript `T`. The one-time signing primitive accepts these exact bytes. Compute `nonce_key = K(seed, "KCO1/nonce" || T)`. Starting at counter zero, compute `salt = K(nonce_key, "KCO1/trial" || LE64(counter))` and `D = H("KCO1/msg" || salt || T)`. Read each byte of `D` high nibble first, then low nibble. Accept the first salt for which the 64 digits sum to 480.
+1. Use a fresh, secret 32-byte seed for each one-time key. The single-key analysis starts with a uniform seed. The wallet derives its slot seeds from a random master under a profile-specific keyed BLAKE3 tag. For chain index `i = 0..63`, compute the start `x[i] = K(seed, "KCO1/start" || u8(i))`. Apply `H` fifteen times to obtain each endpoint. Hash the ordered endpoints together as `pk = H("KCO1/pk" || end[0] || ... || end[63])`.
+2. The contract and signer agree on an unambiguous canonical transaction transcript `T`. The one-time signing primitive accepts these exact bytes. Compute `nonce_key = K(seed, "KCO1/nonce" || T)`. Starting at counter zero, compute `salt = K(nonce_key, "KCO1/trial" || LE64(counter))` and `D = H(message_tag || salt || T)`. The message tag is `"KCO1/msg"` for KCO1 and `"KCO2/msg"` for KCO2. Read each byte of `D` high nibble first, then low nibble. Accept the first salt for which the 64 digits sum to 480.
 3. For each digit `d[i]`, compute the proof word `H^d[i](x[i])`, where zero applications return the original value. Serialize the 64 proof words in index order. The logical signature is the pair `(salt, packed_proof)`.
 4. The verifier recomputes the digest from the supplied salt and its own transcript. Require the exact proof length of 2,048 bytes and the digit sum of 480. For each index, apply `H` to the supplied proof word `15 - d[i]` times. Hash the resulting endpoints using the public key format above and authenticate the resulting commitment.
 5. For sequential use, compute `guard[i] = H("KCO1/link" || guard[i-1] || pk[i])` from the tail forward, for independent or pseudorandomly derived one-time keys. Consume links in reverse. The authenticated guard checks one predecessor and one recovered public key. The Vault reserves an all-zero committed predecessor for its final rollover key. That key can sign a spend installing a new nonzero head, which the transaction transcript covers. The covenant enforces the successor. This adapts KCC20's borrowed-receive guard. Its published v1 format authenticates a Schnorr key, so its guards and witnesses differ from KCO1. [KCC20 borrowed receive authorization](https://github.com/kaspanet/kccs/blob/main/kcc-0020/borrowed-receive-authorization.md)
 
+## Reduction to BLAKE3
+
+Fix a spending profile and generate one honest guard with a fresh uniform slot seed and an independently prepared predecessor (zero for a terminal slot). The attacker sees the public state, chooses at most one classical transcript to have signed and outputs a classical witness. It wins if that witness authorizes a transcript it never requested under this guard. Success probability is over key generation and the attacker's computation. Assume an exclusive secret key and faithful execution of the specified verifier. In KCO2 the transcript is a payment intent. Rebuilding the same intent against a topped-up outpoint or changing its fee sponsor exercises an authorization the owner already gave. [KCO1 transcript](spend.md) · [KCO2 transcript](receive-vault.md#what-alice-signs)
+
+### What a forgery gives you
+
+Given an honest signature and an accepted forgery on a different transcript, compare the two verifications from the guard inward.
+
+1. **Guard.** Compare the forgery's accepted link opening with the opening used to generate the guard. If they differ, their framed byte strings hash to the same guard. This gives a BLAKE3 collision. For the terminal key the committed predecessor is zero and the transcript separately signs the fresh successor.
+2. **Public key.** The same opening fixes the same public key. If the two ordered lists of recovered endpoints differ, their framed encodings hash to this public key. This also gives a collision.
+3. **Message.** If the two digit vectors agree, all 256 digest bits agree. The different transcripts give distinct message-hash inputs because the tag is fixed and the salt is exactly 32 bytes. This gives a collision even if the attacker chooses its own salt.
+4. **Chain.** Otherwise both vectors sum to 480. Some lane has a forged depth `b` smaller than the honest depth `a`. Hash the forged word forward `a − b` times. If it reaches the honest word, the immediately preceding word is a preimage of that honest word. **Any preimage suffices.** If the aligned words differ, both paths still finish at the same endpoint. At their first meeting two distinct 32-byte inputs hash to the same output, giving a collision.
+
+```text
+depth                    b              a                  15
+honest                                  A ───────────────► E
+forged                   F ───────────► Z ───────────────► E
+                                Z = A   yields a predecessor of A
+                                Z ≠ A   yields a collision at the first merge
+```
+
+These checks operate on the published witnesses. They also apply when a quantum computation produced the forgery. The next step connects that observation to a hash challenge supplied independently of the witnesses.
+
+### A single-key security bound
+
+Write `f(x) = BLAKE3(x)` for a 32-byte chain word. Each term below is a bound on the corresponding primitive attack at its reduction's resource budget. For fixed BLAKE3, this includes preprocessing as well as the forger, signing work and chain evaluations.
+
+| Term | What the primitive attacker must do |
+| --- | --- |
+| `Adv_PRF` | Distinguish keyed BLAKE3 under a uniform hidden slot seed from a random function using classical queries. The distinguisher may perform quantum computation. |
+| `Adv_CR` | Output two distinct byte strings with equal 32-byte BLAKE3 outputs. One collision finder covers the link, endpoint list, message and raw chain cases above. |
+| `Adv_iOW` | Choose a depth `j` from 1 through 15, receive `y = f^j(x)` for a fresh uniform secret `x`, and output any `z` with `f(z) = y`. This is one-wayness on iterates. |
+
+For the specified single-key experiment, our reduction gives
+
+```text
+Pr[fresh-transcript forgery] ≤ Adv_PRF + Adv_CR + 960 × Adv_iOW
+```
+
+**Derive the starts and the nonce together.** Replace calls under the slot seed with a random function. A distinguisher can simulate key generation and the signing query with that one oracle. The 64 indexed start inputs and the transcript-dependent nonce-key input have different encodings. After replacement their outputs are independent uniform words. The simulator knows the nonce key, so it runs the actual keyed salt trials and public digest checks. The successful digits may depend on the public key and the attacker's chosen payment. The proof requires only that their sum is 480. A matched signing-work limit carries the same abort behavior in both experiments. The mean trial count below is a signing-cost estimate.
+
+**Embed one inversion challenge.** Guess a lane and a depth `j` uniformly. Place the supplied `y` at that depth and compute its public endpoint by hashing forward. Generate the other 63 lanes normally. To see why the guess remains hidden, imagine using the challenge's secret `x` as that lane's start in a full honest run. Both runs give the attacker identical data up to a signing request that needs a position earlier than `j`, where the simulator must abort. At any position at or beyond `j` it can return the exact signature. For every successful forgery that yields no collision, guessing a decreasing lane and its honest signing depth `j = a` lets the simulation answer the query and extract a preimage of `y`. At least one of the 64 × 15 guesses works.
+
+If the attacker never requested a signature, or the matched salt search exhausted its budget without releasing one, a successful guess is depth 15 and any lane whose forged depth is below 15. Such a lane exists by the sum rule. Its last step gives a preimage of the challenge endpoint. A separate simulation with all starts known can output the collision whenever one of the collision cases occurs, including a differing link or endpoint list before the first signature.
+
+**Post-quantum scope.** Each reduction runs the attacker once, issues classical signing responses and processes its classical output. A quantum attacker can evaluate the public BLAKE3 algorithms coherently. The reductions never need to rewind its quantum state or program an independent hash oracle. Consequently, hardness of the three stated BLAKE3 tasks against quantum algorithms implies one-time unforgeability against quantum algorithms in this model. The factor 960 is a reduction loss. A numerical security level for deployed keys requires concrete values for those advantages, adversarial resources and the number of targeted keys.
+
+Boneh and Shoup give the classical Winternitz theorem for a fixed encoding that forces a decrease in some coordinate, a pseudorandom seed expander, a collision-resistant endpoint commitment and a chain function one-way on its iterates. The argument above specializes the lane/depth embedding to our valid digit vectors and handles the keyed salt derivation, public message hash and guard explicitly. It uses the same public BLAKE3 function at every chain position and in every public frame. [Boneh and Shoup, version 0.5, §14.3, Theorem 14.4](https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_5.pdf#page=606) · [Rust signer](../src/ots.rs) · [Argent verifier](../contracts/ots.ag)
+
+### From one key to a Kaspa vault
+
+Kaspa's P2SH output commits to the complete redeem script with **BLAKE2b-256**. Substituting a different script for an honestly committed one supplies two distinct scripts with the same BLAKE2b-256 digest. Once the authentic script runs, its one-time signature and guard checks use **BLAKE3**. An alteration that still satisfies the signed payment intent can be authorized by design. Transaction validation, an authentic starting UTXO and lineage, and the wallet's enforcement of one signature per key are separate premises. [Rusty Kaspa P2SH implementation](https://github.com/kaspanet/rusty-kaspa/blob/master/crypto/txscript/src/standard.rs) · [Vault and receipt rules](receive-vault.md)
+
+The displayed bound targets one fresh slot seed and an honestly constructed guard, with other key material independently generated or simulated. For a wallet derived from one master, replacing the profile-specific slot-seed derivation by independent seeds costs an additional keyed-BLAKE3 distinguishing term. A bound for an attacker free to target many users or epochs must also account for that choice. Public keys, lengths and throughput measurements alone do not assign numerical values to these terms.
+
 ## Why the checksum can disappear
 
-Starting from a disclosed chain value, anyone can hash forward. For two distinct equal-sum digit vectors, at least one position moves toward the start and at least one moves toward the end. Consequently, forward advancement alone cannot turn one valid digest vector into another. Reaching the same vector with a different transaction and salt invokes the security of the message hash. An adversary could also target a different vector of recovered endpoints with the same public key or a different authenticated link. This is the rationale for the construction. A concrete security reduction for this exact parameterization and unkeyed chain function remains open.
-
-The fixed sum is the WOTS+C rejection-sampling idea. Bos–Chaum constant-weight encoding and subsequent constant-sum work characterize the antichain. The central layer has the largest cardinality among the constant-sum layers, making it a convenient choice for fast signing. It has about 2^249.466 distinct accepted digest vectors. This count describes the encoding and must not be read as a security level. [Kudinov, Hülsing, Ronen and Yogev, *SPHINCS+C*](https://eprint.iacr.org/2022/778) · [Zhang, Cui and Yu, *Revisiting the Constant-sum Winternitz One-time Signature*](https://eprint.iacr.org/2023/850.pdf)
+Lamport's original paper encodes a document by selecting exactly 20 of 40 secrets and proposes varying a free number until the digest has the right number of ones. The Winternitz ladder generalizes each binary choice to a chain position. Here, salt grinding selects base-16 vectors with total 480. The fixed total makes it impossible for a different valid vector to move only forward. The central layer has about 2^249.466 vectors and gives the highest acceptance rate among the possible totals. WOTS+C and subsequent constant-sum work study this encoding trade-off. [Lamport, §§2–3](https://lamport.azurewebsites.net/pubs/dig-sig.pdf#page=4) · [Kudinov et al., *SPHINCS+C*](https://eprint.iacr.org/2022/778) · [Zhang, Cui and Yu, *Revisiting the Constant-sum Winternitz One-time Signature*](https://eprint.iacr.org/2023/850.pdf)
 
 The shipped contract checks this sum in four seven-byte slices and one zero-padded four-byte tail. For a little-endian group `B` with bytes `16*h[i] + l[i]`, let `L` hold the low nibble of each byte in the same position. Then `(B + 15*L)/16 = Σ((h[i]+l[i])*256^i)`. Each coefficient is at most 30. Since 256 has remainder 1 modulo 255, the remainder of this expression is the group sum modulo 255. Seven bytes contribute at most 210, so the remainder is the exact sum. Appending a zero eighth byte forces a nonnegative script number, and the intermediate is below 2^58. The separate grouping of proof words into four sets of sixteen preserves their original index order for the flat public-key commitment.
 
@@ -40,13 +95,11 @@ An ordinary base-16 SHA-256 LM-OTS signature has 67 32-byte chain words, a 32-by
 
 ## Security and state
 
-- Each chain step is unkeyed BLAKE3 on exactly 32 bytes. Secret starts are keyed and indexed. The public-key, message and link frames carry distinct ASCII domain strings. Individual chain steps across lanes, positions and keys use the same function. This choice favors compact native hash expressions and exposes potential multi-target losses. WOTS+, WOTS-TW and LM-OTS proofs and parameter ratings do not transfer automatically. The complete covenant and hash profile are experimental and unaudited.
-- The salt depends on the secret and complete transcript. A requester who controls candidate transactions cannot predict honest salts from transaction bytes alone. Full-length words, salt and digest address different assumptions. No bit-security rating for the whole system follows from any one length or from generic Grover preimage estimates.
 - One key may release a signature for at most one transcript. A second signature can reveal earlier positions on some chains. Selecting one winning transaction on chain cannot retract a signature revealed in the mempool or to a counterparty. A production signer needs durable reservation before release, serialization across processes and devices, and rollback-resistant state. The consuming Rust method helps a single process avoid accidental reuse. A copied seed, restored backup or cloned wallet can reconstruct the same key. This prototype supplies no hardware isolation or erasure guarantee. [RFC 8554, section 9.2](https://www.rfc-editor.org/rfc/rfc8554.html#section-9.2)
-- The receiver authenticates sequential keys from the current UTXO. Each step costs one predecessor and one link hash independently of chain length. Chain setup is linear. The original head alone cannot authenticate a later key without intermediate links. Releasing a differently signed replacement under an exposed key is unsafe. A strict predecessor-only transition may strand a precommitted chain if its signed transaction can no longer confirm. Preserve and rebroadcast the original transaction where applicable.
-- Practical applications depend on transaction binding, complete enforcement of the authorized output terms and control of a single live lineage. An OTS verifying arbitrary bytes does not by itself provide a spending policy. The local project exercises a scoped covenant spend. A different application needs its own review of the fields it authorizes.
+- Verifiers authenticate each sequential key from the current UTXO. An ordinary transition checks one link hash. Terminal rollover can check two. Both carry one successor guard irrespective of chain length. KCO1 binds the spent outpoint, while KCO2 permits an identical signed intent to be reassembled after a state-preserving deposit. [KCO2 wallet recovery](receive-wallet.md)
+- The implementation and covenant policy have not received an independent cryptographic or protocol audit. The proof concerns the specified signing and verification algorithms. The VM tests exercise whether the compiled implementation enforces those algorithms on the cases tested. [Measurements and test scope](measurements.md)
 
-### What the vault signs
+### What the KCO1 vault signs
 
 The transcript has a fixed 96-byte prefix and one final variable-length field. The prefix contains the raw 32-byte previous transaction ID, the output index widened from u32 to LE64, input value in LE64 sompi, the 32-byte successor guard, and the change and payment amounts in LE64 sompi. The last field is the complete payment script public key as serialized by the node, including its two-byte **big-endian** version. A final variable-length field needs no length delimiter. Script numbers are signed magnitude. On the supported nonnegative integer range through i64::MAX, the eight-byte encoding agrees exactly with Rust's LE64. The outpoint identifies the UTXO and thereby fixes its lineage as well as its locking script.
 

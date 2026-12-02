@@ -74,6 +74,8 @@ Each ID and guard is 32 bytes. Modes Direct, Receipt and Credit use bytes 0, 1 a
 
 The current outpoint, observed balance and sponsor are deliberately absent. A deposit can change the first two, and a wallet can replace the sponsor. Reassembly needs the latest unspent successor and fresh ordinary input signatures where applicable. The signed permission lasts while this guard remains current. Replacing a pending payment with a different destination, amount or allowance would expose a second proof under one key. An unconfirmed or rejected payment still counts as a disclosed proof. The transcript binds the genesis-derived ID, with no separate network field. A network fork that shares the same live vault state can accept the same payment.
 
+Under an honestly generated guard, accepting a fresh payment intent after at most one authorized intent gives a reduction to BLAKE3 chain inversion, collision finding or distinguishing its keyed mode from random. The same argument covers an attacker with quantum computation and classical access to the signer. Borrowed receives use no owner signature and disclose no additional chain words. [Security reduction and assumptions](cryptography.md#reduction-to-blake3)
+
 ## Why the vault can recognize itself after a deposit
 
 The verification begins at a single authenticated genesis Vault. The importer recomputes the KIP-20 ID and checks that the sole bound funding output has the expected program, guard and threshold. A different genesis can copy a public state under a different ID. Recipients and signers must pin the actual ID and verify the funding and current UTXO against their network. [Genesis verifier](../src/advanced_genesis.rs)
