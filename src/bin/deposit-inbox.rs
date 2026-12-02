@@ -4,9 +4,6 @@
 use std::{cell::OnceCell, error::Error, fs, io, path::Path};
 
 use argent_runtime::{InputSigScript, TxBuilder};
-use kaspa_chain_ots::deposit_inbox::{
-    DepositBuilder, Sweep, deposit_address, deposit_builder, deposit_script,
-};
 use kaspa_consensus_core::{
     config::params::Params,
     hashing::{
@@ -15,6 +12,9 @@ use kaspa_consensus_core::{
     },
     mass::{MassCalculator, transaction_estimated_serialized_size},
     network::NetworkType,
+};
+use kaspa_ots_chain::deposit_inbox::{
+    DepositBuilder, Sweep, deposit_address, deposit_builder, deposit_script,
 };
 use kaspa_txscript::{script_builder::ScriptBuilder, script_class::ScriptClass};
 use serde_json::{Value, json};

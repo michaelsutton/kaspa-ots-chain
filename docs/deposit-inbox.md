@@ -1,6 +1,6 @@
 # A stable deposit address for a rotating vault
 
-Alice creates a KCO2 vault once. She gives Bob a normal Kaspa deposit address. Bob can paste it into an ordinary wallet, send KAS, and go offline. His transaction does not read Alice's current outpoint or ask her to sign. A later sweep credits Alice's live vault with every sompi Bob deposited. A fee sponsor pays for that second transaction.
+Alice creates a KOC2 vault once. She gives Bob a normal Kaspa deposit address. Bob can paste it into an ordinary wallet, send KAS, and go offline. His transaction does not read Alice's current outpoint or ask her to sign. A later sweep credits Alice's live vault with every sompi Bob deposited. A fee sponsor pays for that second transaction.
 
 ```text
                                       Inbox pending      Vault balance
@@ -18,7 +18,7 @@ cargo run --locked --bin receive-vault -- --inbox-demo
 
 ## Receiving a payment
 
-1. **Alice creates the address.** Start from the authenticated covenant ID of a funded, live KCO2 Vault on the chosen network. The Inbox redeem script contains that ID, and Kaspa's standard P2SH encoding turns the script into an address. The address outlives changes to the guard, balance and outpoint. It identifies this particular vault and Inbox script version.
+1. **Alice creates the address.** Start from the authenticated covenant ID of a funded, live KOC2 Vault on the chosen network. The Inbox redeem script contains that ID, and Kaspa's standard P2SH encoding turns the script into an address. The address outlives changes to the guard, balance and outpoint. It identifies this particular vault and Inbox script version.
 2. **Bob pays.** The only vault-specific information Bob needs is the address. His transaction creates an ordinary, unbound UTXO. Every payment gets its own outpoint, including concurrent payments to the same address. Bob pays his wallet's normal sending fee.
 3. **A sweeper delivers the payment.** The sweeper fetches the pending Inbox UTXO and the current live Vault. It spends them together, supplies the public Vault state, and obtains a signature from an ordinary fee sponsor. The fee sponsor can be Alice, Bob or a third party. The PQ signing seed stays offline. A watch-only service needs Alice's public vault descriptor and the Inbox-to-ID mapping. The deposit address by itself is a hash and does not reveal that mapping. A deposit remains pending until someone submits a sweep.
 
@@ -44,7 +44,7 @@ The wallet builds one sweep per deposit, with the standard sponsor at input 2. B
 
 ### Why this Inbox uses the covenant ID
 
-The compact Inbox relies on an authenticated KCO2 genesis that creates a single Vault. Every valid Vault spend preserves one Vault and can also emit a typed Receipt. A Receipt must claim from input 0 and cannot authorize a continuation. Therefore, within this family, only the live Vault can occupy input 1 and authorize a successor with an unchanged script and an increased balance. This reasoning explains both the cheap check and its scope. Choosing an arbitrary ID does not establish KCO2 behavior. [Lineage argument](receive-vault.md#why-the-vault-can-recognize-itself-after-a-deposit) · [Genesis verifier](../src/advanced_genesis.rs)
+The compact Inbox relies on an authenticated KOC2 genesis that creates a single Vault. Every valid Vault spend preserves one Vault and can also emit a typed Receipt. A Receipt must claim from input 0 and cannot authorize a continuation. Therefore, within this family, only the live Vault can occupy input 1 and authorize a successor with an unchanged script and an increased balance. This reasoning explains both the cheap check and its scope. Choosing an arbitrary ID does not establish KOC2 behavior. [Lineage argument](receive-vault.md#why-the-vault-can-recognize-itself-after-a-deposit) · [Genesis verifier](../src/advanced_genesis.rs)
 
 We also compiled and ran a closed Argent `observes` version. It observed one `ReceiveVault::Vault` input and output by ID, read the observed input state, and used `require target.outputs become { credited <- ReceiveVault::Vault(old), };` to check the successor. This independently authenticates the Vault template at the Inbox and enforces a singleton view of that ID across the transaction. The compact Inbox compares the receiver's short P2SH locking scripts and counts the outputs authorized by that specific input. [Argent inter-covenant semantics](https://github.com/argent-lang/argent/blob/427df7f24b9f9a00dc7796f99930e2ee95c0c44b/docs/icc-semantics.md)
 

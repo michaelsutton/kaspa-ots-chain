@@ -1,4 +1,4 @@
-//! Ordinary P2SH deposits destined for a KCO2 vault. The stable address
+//! Ordinary P2SH deposits destined for a KOC2 vault. The stable address
 //! commits only to the inbox program and an authenticated vault covenant ID.
 
 use std::error::Error;

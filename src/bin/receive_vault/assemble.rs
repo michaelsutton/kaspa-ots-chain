@@ -1,4 +1,4 @@
-//! Offline assembly from a journaled KCO2 intent and observed UTXO metadata.
+//! Offline assembly from a journaled KOC2 intent and observed UTXO metadata.
 
 use super::*;
 use kaspa_consensus_core::constants::MAX_SOMPI;
@@ -29,8 +29,9 @@ fn word(s: &str) -> Result<Word> {
 
 impl WalletSignature {
     fn intent(self) -> Result<Intent> {
-        if self.profile != "KCO2" {
-            return Err("expected a KCO2 wallet signature".into());
+        // Older wallets exported the same signature under the original profile label.
+        if !matches!(self.profile.as_str(), "KOC2" | "KCO2") {
+            return Err("expected a KOC2 wallet signature".into());
         }
         let fields = Pay {
             covenant_id: word(&self.covenant_id)?,
@@ -43,7 +44,7 @@ impl WalletSignature {
                 "direct" => Mode::Direct,
                 "receipt" => Mode::Receipt,
                 "credit" => Mode::Credit,
-                _ => return Err("unknown KCO2 mode".into()),
+                _ => return Err("unknown KOC2 mode".into()),
             },
             destination: hex::decode(self.destination)?,
         };

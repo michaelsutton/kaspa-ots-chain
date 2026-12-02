@@ -12,7 +12,7 @@ use kaspa_consensus_core::{
 
 use crate::ots::Word;
 
-/// Public recipient state for one verified KCO2 Vault. Borrowed receives keep
+/// Public recipient state for one verified KOC2 Vault. Borrowed receives keep
 /// all three fields. An owner payment changes the guard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReceiveTarget {

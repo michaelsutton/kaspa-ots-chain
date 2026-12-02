@@ -13,10 +13,6 @@ use argent_runtime::{
     Artifact, CovenantOutput, EntryCall, InputSigScript, TxBuilder, TxContext, args, state,
 };
 use kaspa_addresses::{Address, Prefix, Version};
-use kaspa_chain_ots::{
-    Spend,
-    ots::{Signature, SigningKey, Word, link},
-};
 use kaspa_consensus_core::{
     config::params::MAINNET_PARAMS,
     hashing::{sighash::SigHashReusedValuesUnsync, sighash_type::SIG_HASH_ALL},
@@ -26,6 +22,10 @@ use kaspa_consensus_core::{
         CovenantBinding, PopulatedTransaction, ScriptPublicKey, Transaction, TransactionId,
         TransactionOutpoint, UtxoEntry,
     },
+};
+use kaspa_ots_chain::{
+    Spend,
+    ots::{Signature, SigningKey, Word, link},
 };
 use kaspa_txscript::{
     EngineCtx, EngineFlags, TxScriptEngine, caches::Cache, covenants::CovenantsContext,
@@ -303,7 +303,7 @@ fn main() -> Result<()> {
         [flag, path, id] if flag == "--assemble" => {
             return witness::assemble(Path::new(path), id.to_str().ok_or("covenant ID must be hex")?);
         }
-        _ => return Err("usage: kaspa-chain-ots [--contract PATH | --lamport | --assemble SIGNED_JSON COVENANT_ID]".into()),
+        _ => return Err("usage: kaspa-ots-chain [--contract PATH | --lamport | --assemble SIGNED_JSON COVENANT_ID]".into()),
     };
     let contract = build_contract(&source)?;
     let sil = contract

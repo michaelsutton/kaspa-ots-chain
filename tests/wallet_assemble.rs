@@ -21,7 +21,7 @@ fn wallet_signature_assembles_offline_and_detects_a_modified_proof() -> Result<(
     let wallet = tmp.path().join("chain.wallet");
     let signed_path = tmp.path().join("signed.json");
     let wallet_exe = env!("CARGO_BIN_EXE_chain-wallet");
-    let assemble_exe = env!("CARGO_BIN_EXE_kaspa-chain-ots");
+    let assemble_exe = env!("CARGO_BIN_EXE_kaspa-ots-chain");
     let covenant_id = "44".repeat(32);
     let source = "11".repeat(32);
     let recipient = "00002079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798ac";

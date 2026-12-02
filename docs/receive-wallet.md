@@ -4,7 +4,7 @@ A borrowed receive replaces the outpoint while preserving the vault’s guard an
 
 ## An offline payment in PowerShell
 
-Use a new private file for each wallet. `init-v2` creates a KCO2 guard chain. KCO1 and KCO2 use separate file formats and slot-key derivation domains. The V1 `init` and `sign` commands still accept existing KCO1 wallets.
+Use a new private file for each wallet. `init-v2` creates a KOC2 guard chain. KOC1 and KOC2 use separate file formats and slot-key derivation domains. The V1 `init` and `sign` commands accept existing KOC1 wallets. The receive wallet writes `KOC2` in its JSON `profile` field. The assembler also accepts `KCO2` in previously recorded jobs. Either label assembles the same signed payment.
 
 ```powershell
 $sender = cargo run --quiet --bin chain-wallet -- init-v2 sender.wallet 2 | ConvertFrom-Json
@@ -36,7 +36,7 @@ The signer sets the recipient amount and the exact local allowance. Vault change
 
 For `direct` and `receipt`, the assembler takes the signed file followed by the sender’s current transaction ID, output index and balance. For `credit`, append the recipient’s current transaction ID, output index, balance, public guard and receive threshold, as shown above. Validate the receiver’s threshold before signing an irrevocable credit. The signer only knows the destination ID and cannot verify an unprovided recipient UTXO.
 
-Only the terminal slot accepts a replacement head. Initialize a distinct fresh KCO2 wallet first and provide its public head as the final argument. Protect that file before signing the rollover. `inspect FILE [GUARD]` reports the local slot and its reservation status.
+Only the terminal slot accepts a replacement head. Initialize a distinct fresh KOC2 wallet first and provide its public head as the final argument. Protect that file before signing the rollover. `inspect FILE [GUARD]` reports the local slot and its reservation status.
 
 ## What survives an incoming deposit
 

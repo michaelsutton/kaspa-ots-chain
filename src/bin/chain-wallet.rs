@@ -7,12 +7,12 @@ use std::{
     process::ExitCode,
 };
 
-use kaspa_chain_ots::{
+use kaspa_consensus_core::constants::MAX_SOMPI;
+use kaspa_ots_chain::{
     Spend,
     advanced::{Mode, Pay},
     ots::{Signature, SigningKey, Word, link},
 };
-use kaspa_consensus_core::constants::MAX_SOMPI;
 use serde_json::json;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -135,7 +135,7 @@ fn init(profile: Profile, path: &Path, count: u32) -> Result<serde_json::Value> 
     }
     let mut info = json!({"head": hex::encode(guard), "slots": count});
     if profile == Profile::Receive {
-        info["profile"] = "KCO2".into();
+        info["profile"] = "KOC2".into();
     }
     Ok(info)
 }
@@ -256,7 +256,7 @@ impl Wallet {
         let mut info = json!({"head": hex::encode(head), "slots": self.guards.len(), "guard": hex::encode(guard),
             "slot": slot, "bound": bound, "rollover_required": slot == 1});
         if self.profile == Profile::Receive {
-            info["profile"] = "KCO2".into();
+            info["profile"] = "KOC2".into();
         }
         Ok(info)
     }
@@ -349,7 +349,7 @@ impl Wallet {
         }
         let sig = self.reserve_and_sign(guard, slot, &transcript)?;
         Ok(json!({
-            "profile": "KCO2", "slot": slot,
+            "profile": "KOC2", "slot": slot,
             "covenant_id": hex::encode(pay.covenant_id), "guard": hex::encode(guard),
             "previous": hex::encode(previous), "min_receive": pay.min_receive,
             "payment": pay.payment, "allowance": pay.allowance, "mode": args[6],

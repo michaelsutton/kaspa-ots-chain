@@ -1,4 +1,4 @@
-//! Fixed-sum, base-16 one-time signatures for the KCO1 and KCO2 covenants.
+//! Fixed-sum, base-16 one-time signatures for the KOC1 and KOC2 covenants.
 //! The security assumptions and exact encodings are in `docs/cryptography.md`.
 
 pub type Word = [u8; 32];
@@ -82,7 +82,7 @@ impl SigningKey {
         self.sign_in_domain(b"KCO1/msg", transcript)
     }
 
-    /// Sign a KCO2 vault intent. Dedicate the seed to exactly one profile.
+    /// Sign a KOC2 vault intent. Dedicate the seed to exactly one profile.
     pub fn sign_v2(self, transcript: &[u8]) -> Signature {
         self.sign_in_domain(b"KCO2/msg", transcript)
     }

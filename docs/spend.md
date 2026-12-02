@@ -1,4 +1,4 @@
-# The KCO1 payment
+# The KOC1 payment
 
 One authorized payment consumes one native v1 Kaspa covenant input. Output 0 is the continuation of the same vault and covenant ID with an agreed successor guard. Output 1 pays a script chosen by the signer. Both amounts are in sompi. Their difference from the input value sets the fee. Transaction lock time, input sequence, gas and payload length are zero, and the 20-byte subnetwork ID is native (all zero).
 

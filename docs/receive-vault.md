@@ -72,7 +72,7 @@ A Receipt is a claimable intermediate UTXO. Its covenant fixes the ordinary outp
 digest = BLAKE3("KCO2/msg" || salt32 || above)
 ```
 
-Each ID and guard is 32 bytes. Modes Direct, Receipt and Credit use bytes 0, 1 and 2. Direct and Receipt sign the two-byte big-endian script version followed by the complete script bytes. Credit signs exactly the 32-byte ID. The signer grinds a salt until the 64 hexadecimal digits sum to 480. The same fixed-sum verifier and ordinary BLAKE3 chain links serve both protocol versions. The wallet uses a separate KCO2 seed derivation and message domain. [Cryptographic construction](cryptography.md) · [Signer and journal](receive-wallet.md)
+Each ID and guard is 32 bytes. Modes Direct, Receipt and Credit use bytes 0, 1 and 2. Direct and Receipt sign the two-byte big-endian script version followed by the complete script bytes. Credit signs exactly the 32-byte ID. The signer grinds a salt until the 64 hexadecimal digits sum to 480. The same fixed-sum verifier and ordinary BLAKE3 chain links serve both protocol versions. The wallet uses a separate KOC2 seed derivation and message domain. [Cryptographic construction](cryptography.md) · [Signer and journal](receive-wallet.md)
 
 The current outpoint, observed balance and sponsor are deliberately absent. A deposit can change the first two, and a wallet can replace the sponsor. Reassembly needs the latest unspent successor and fresh ordinary input signatures where applicable. The signed permission lasts while this guard remains current. Replacing a pending payment with a different destination, amount or allowance would expose a second proof under one key. An unconfirmed or rejected payment still counts as a disclosed proof. The transcript binds the genesis-derived ID, with no separate network field. A network fork that shares the same live vault state can accept the same payment.
 
@@ -88,7 +88,7 @@ The threshold stays fixed for this profile, and each pay leaves a positive balan
 
 ## What fits in a block
 
-For the demo's 1 KAS receive minimum, the compiled Vault is **7,073 bytes**, up **487 bytes (7.4%)** from KCO1's 6,586. Its separate Receipt is 135 bytes. Both sizes are instantiated scripts. The receive branch skips the 480 signature-chain hashes, but every P2SH spend still carries the Vault's entire redeem script. A bilateral credit carries one copy for each vault.
+For the demo's 1 KAS receive minimum, the compiled Vault is **7,073 bytes**, up **487 bytes (7.4%)** from KOC1's 6,586. Its separate Receipt is 135 bytes. Both sizes are instantiated scripts. The receive branch skips the 480 signature-chain hashes, but every P2SH spend still carries the Vault's entire redeem script. A bilateral credit carries one copy for each vault.
 
 | Measured transaction | Estimated tx bytes | Compute mass | Transient mass | Storage mass | Txs/block |
 | --- | ---: | ---: | ---: | ---: | ---: |

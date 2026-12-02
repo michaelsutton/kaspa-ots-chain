@@ -5,13 +5,6 @@ use std::{error::Error, path::Path, sync::OnceLock};
 
 use argent_runtime::{Artifact, EntryCall, InputSigScript, TxBuilder, TxContext, args, state};
 use kaspa_addresses::{Address, Prefix, Version};
-use kaspa_chain_ots::{
-    advanced::{Mode, Pay},
-    advanced_genesis::verify_vault_genesis,
-    deposit_inbox::{Coin, DepositBuilder, Sweep, deposit_address, deposit_builder},
-    ots::{SigningKey, Word, link},
-    receive_target::ReceiveTarget,
-};
 use kaspa_consensus_core::{
     Hash,
     config::params::MAINNET_PARAMS,
@@ -23,6 +16,13 @@ use kaspa_consensus_core::{
         CovenantBinding, PopulatedTransaction, ScriptPublicKey, Transaction, TransactionInput,
         TransactionOutpoint, TransactionOutput, UtxoEntry,
     },
+};
+use kaspa_ots_chain::{
+    advanced::{Mode, Pay},
+    advanced_genesis::verify_vault_genesis,
+    deposit_inbox::{Coin, DepositBuilder, Sweep, deposit_address, deposit_builder},
+    ots::{SigningKey, Word, link},
+    receive_target::ReceiveTarget,
 };
 use kaspa_txscript::{
     EngineCtx, EngineFlags, TxScriptEngine, caches::Cache, covenants::CovenantsContext,

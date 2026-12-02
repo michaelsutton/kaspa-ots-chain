@@ -1,4 +1,4 @@
-# Deposit into a KCO2 Vault from Rust
+# Deposit into a KOC2 Vault from Rust
 
 For a payer that accepts an ordinary Kaspa address, use the recipient's stable deposit inbox. The API below is the single-transaction route for a covenant-aware wallet or sweeper that already knows the live vault. [Stable address and sweep SDK](deposit-inbox.md)
 
@@ -8,7 +8,7 @@ The example spends one donor coin and returns its change. The caller supplies th
 
 ```rust
 use argent_runtime::{InputSigScript, TxBuilder, TxContext};
-use kaspa_chain_ots::receive_target::ReceiveTarget;
+use kaspa_ots_chain::receive_target::ReceiveTarget;
 use kaspa_consensus_core::mass::MassCalculator;
 use kaspa_consensus_core::tx::{PopulatedTransaction, Transaction, TransactionOutpoint, UtxoEntry};
 use std::error::Error;

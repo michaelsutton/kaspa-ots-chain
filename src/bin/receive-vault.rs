@@ -13,11 +13,6 @@ use argent_runtime::{
     state,
 };
 use kaspa_addresses::{Address, Prefix, Version};
-use kaspa_chain_ots::{
-    advanced::{Mode, Pay},
-    ots::{Signature, SigningKey, Word, link},
-    receive_target::ReceiveTarget,
-};
 use kaspa_consensus_core::{
     Hash,
     config::params::MAINNET_PARAMS,
@@ -28,6 +23,11 @@ use kaspa_consensus_core::{
         CovenantBinding, PopulatedTransaction, ScriptPublicKey, Transaction, TransactionOutpoint,
         UtxoEntry,
     },
+};
+use kaspa_ots_chain::{
+    advanced::{Mode, Pay},
+    ots::{Signature, SigningKey, Word, link},
+    receive_target::ReceiveTarget,
 };
 use kaspa_txscript::{
     EngineCtx, EngineFlags, TxScriptEngine, caches::Cache, covenants::CovenantsContext,
@@ -257,7 +257,7 @@ fn genesis(builder: &TxBuilder<'_>, funding_tag: u8, guard: Word) -> Result<Vaul
         OPENING_BALANCE,
     );
     let launch = Executed::build(builder, &context, vec![funding.entry])?;
-    let output = kaspa_chain_ots::advanced_genesis::verify_vault_genesis(
+    let output = kaspa_ots_chain::advanced_genesis::verify_vault_genesis(
         &launch.tx,
         builder,
         guard,

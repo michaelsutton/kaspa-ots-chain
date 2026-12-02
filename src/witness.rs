@@ -1,12 +1,12 @@
 use super::{Coin, Result, build_contract, build_payment, contract_path, verify_budgeted};
 use argent_runtime::{TxBuilder, state};
-use kaspa_chain_ots::{
-    Spend,
-    ots::{Signature, Word},
-};
 use kaspa_consensus_core::{
     Hash,
     tx::{ScriptPublicKey, TransactionOutpoint},
+};
+use kaspa_ots_chain::{
+    Spend,
+    ots::{Signature, Word},
 };
 use serde::Deserialize;
 use std::{fs, path::Path};

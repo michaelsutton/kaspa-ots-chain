@@ -159,7 +159,7 @@ def main():
         profiles.append(("generated", radix, max_sum // 2))
     print("| Source | Radix | Sum | Redeem B | Salt + words + link B | Combined B | Verify chain hashes | Mean trials |", flush=True)
     print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |", flush=True)
-    with tempfile.TemporaryDirectory(prefix="kco1-profiles-") as temp:
+    with tempfile.TemporaryDirectory(prefix="koc1-profiles-") as temp:
         for kind, radix, target in profiles:
             full, remainder = divmod(256, radix.bit_length() - 1)
             tail_radix = 1 << remainder

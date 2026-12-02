@@ -1,4 +1,4 @@
-//! KCO2 local payment authorization. The actual outpoint and balance can
+//! KOC2 local payment authorization. The actual outpoint and balance can
 //! change between signing and broadcast through state-preserving receives.
 
 use crate::ots::Word;
@@ -12,7 +12,7 @@ pub enum Mode {
     Credit = 2,
 }
 
-/// Stable terms of one KCO2 payment. Amounts are expressed in sompi.
+/// Stable terms of one KOC2 payment. Amounts are expressed in sompi.
 pub struct Pay {
     pub covenant_id: Word,
     pub guard: Word,

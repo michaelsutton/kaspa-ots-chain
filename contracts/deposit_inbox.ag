@@ -1,4 +1,4 @@
-// An ordinary P2SH address for a KCO2 vault. The destination ID survives
+// An ordinary P2SH address for a KOC2 vault. The destination ID survives
 // owner-key rotation. The current guard and outpoint are discovered at sweep.
 state InboxState {
     byte[32] vault_id;

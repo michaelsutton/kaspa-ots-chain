@@ -1,8 +1,8 @@
 //! A wallet pays an ordinary address while the recipient changes its PQ key.
 
 use super::*;
-use kaspa_chain_ots::deposit_inbox::{Coin, Sweep, deposit_address, deposit_builder};
 use kaspa_consensus_core::constants::SOMPI_PER_KASPA;
+use kaspa_ots_chain::deposit_inbox::{Coin, Sweep, deposit_address, deposit_builder};
 
 pub(super) fn run(request_out: Option<&Path>) -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));

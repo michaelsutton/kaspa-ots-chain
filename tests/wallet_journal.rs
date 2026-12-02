@@ -101,7 +101,7 @@ fn racing_processes_bind_one_transcript_and_replay_only_that_witness() {
     );
     assert_eq!(
         witness["proof"].as_str().unwrap().len(),
-        kaspa_chain_ots::ots::PROOF_BYTES * 2
+        kaspa_ots_chain::ots::PROOF_BYTES * 2
     );
 
     let last = witness["previous"].as_str().unwrap();

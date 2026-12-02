@@ -55,7 +55,7 @@ fn v2_reserves_stable_terms_across_deposits_and_competing_processes() -> Result<
     let dir = tempfile::tempdir()?;
     let wallet = dir.path().join("receive.wallet");
     let info = decode(command("init-v2", &wallet).arg("2").output()?)?;
-    assert_eq!(info["profile"], "KCO2");
+    assert_eq!(info["profile"], "KOC2");
     let guard = info["head"].as_str().ok_or("missing head")?;
     refuses(
         signing_command(&wallet, guard, "1050000000", "direct").output()?,
@@ -85,7 +85,7 @@ fn v2_reserves_stable_terms_across_deposits_and_competing_processes() -> Result<
     refuses(losing, "different spend");
     let signed = decode(success)?;
     assert_eq!(signed["mode"], mode);
-    assert_eq!(signed["profile"], "KCO2");
+    assert_eq!(signed["profile"], "KOC2");
     assert_eq!(signed["destination"], RECIPIENT);
     assert_eq!(signed["covenant_id"], "77".repeat(32));
     assert_eq!(signed["min_receive"], 100000000);
@@ -100,7 +100,7 @@ fn v2_reserves_stable_terms_across_deposits_and_competing_processes() -> Result<
     );
     assert_eq!(
         signed["proof"].as_str().ok_or("missing proof")?.len(),
-        kaspa_chain_ots::ots::PROOF_BYTES * 2
+        kaspa_ots_chain::ots::PROOF_BYTES * 2
     );
 
     let next_guard = signed["previous"]
@@ -233,6 +233,31 @@ fn one_wallet_witness_authorizes_the_same_payment_before_and_after_a_topup() -> 
         }
         assert_eq!(witnesses[0], witnesses[1]);
     }
+    Ok(())
+}
+
+#[test]
+fn assembler_accepts_pre_rename_signed_jobs_without_resigning() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let wallet = dir.path().join("vault.wallet");
+    let file = dir.path().join("signed.json");
+    let info = decode(command("init-v2", &wallet).arg("2").output()?)?;
+    let guard = info["head"].as_str().ok_or("missing head")?;
+    let mut signed = decode(signing_command(&wallet, guard, "20000000000", "direct").output()?)?;
+    let assemble = |job: &Value| -> Result<Output> {
+        fs::write(&file, serde_json::to_vec(job)?)?;
+        Ok(Command::new(env!("CARGO_BIN_EXE_receive-vault"))
+            .arg("--assemble")
+            .arg(&file)
+            .args([&"11".repeat(32), "0", "20000000000"])
+            .output()?)
+    };
+    assert_eq!(signed["profile"], "KOC2");
+    let current = decode(assemble(&signed)?)?;
+    signed["profile"] = "KCO2".into();
+    assert_eq!(decode(assemble(&signed)?)?, current);
+    signed["profile"] = "KOC1".into();
+    assert!(!assemble(&signed)?.status.success());
     Ok(())
 }
 

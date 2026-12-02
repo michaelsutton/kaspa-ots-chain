@@ -1,11 +1,11 @@
 [package]
-name = "kaspa-chain-ots"
+name = "kaspa-ots-chain"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.94.0"
 description = "A hash-chain one-time signature vault for Kaspa covenants"
 publish = false
-default-run = "kaspa-chain-ots"
+default-run = "kaspa-ots-chain"
 
 [dependencies]
 argent = { path = "../argent-lang/argent" }

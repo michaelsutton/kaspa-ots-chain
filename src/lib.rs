@@ -6,7 +6,7 @@ pub mod receive_target;
 
 use ots::Word;
 
-/// Authorized economic fields in the KCO1 two-output payment. Amounts
+/// Authorized economic fields in the KOC1 two-output payment. Amounts
 /// are sompi. The final field carries the node's versioned SPK serialization.
 pub struct Spend {
     pub txid: Word,

@@ -34,4 +34,4 @@ Each endpoint takes a branch for each set bit of its remaining step count. A gen
 
 The generated probe adds each digit to the checksum and each endpoint to the growing buffer. The shipped contract checks the sum up front with seven-byte arithmetic, recovers endpoints in groups of sixteen, and appends each group to the commitment input. Both cover the same ordered 64 lanes. These source changes save 815 redeem-script bytes against the generated base-16/480 profile while preserving the signature wire format.
 
-A target of 512 instead of 480 at base 16 removes 32 chain hashes from every valid verification and raises expected signer salt trials by about 45%. KCO1 uses the central target of 480. Analytic cost details and the security assumptions appear in [the algorithm description](cryptography.md).
+A target of 512 instead of 480 at base 16 removes 32 chain hashes from every valid verification and raises expected signer salt trials by about 45%. KOC1 uses the central target of 480. Analytic cost details and the security assumptions appear in [the algorithm description](cryptography.md).
