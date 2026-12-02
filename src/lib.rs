@@ -1,8 +1,11 @@
+pub mod advanced;
+pub mod advanced_genesis;
 pub mod ots;
+pub mod receive_target;
 
 use ots::Word;
 
-/// Authorized economic fields in the only supported payment shape. Amounts
+/// Authorized economic fields in the KCO1 two-output payment. Amounts
 /// are sompi. The final field carries the node's versioned SPK serialization.
 pub struct Spend {
     pub txid: Word,

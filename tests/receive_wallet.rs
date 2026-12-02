@@ -1,0 +1,318 @@
+use kaspa_consensus_core::tx::{Transaction, UtxoEntry};
+use serde_json::Value;
+use std::{
+    error::Error,
+    fs,
+    path::Path,
+    process::{Command, Output, Stdio},
+};
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+const RECIPIENT: &str = "00002079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798ac";
+
+fn command(op: &str, wallet: &Path) -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_chain-wallet"));
+    c.arg(op).arg(wallet);
+    c
+}
+
+fn decode(output: Output) -> Result<Value> {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+fn refuses(output: Output, message: &str) {
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(message),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn signing_command(wallet: &Path, guard: &str, balance: &str, mode: &str) -> Command {
+    let mut c = command("sign-v2", wallet);
+    c.args([
+        guard,
+        &"77".repeat(32),
+        "100000000",
+        balance,
+        "1000000000",
+        "50000000",
+        mode,
+        RECIPIENT,
+    ]);
+    c
+}
+
+#[test]
+fn v2_reserves_stable_terms_across_deposits_and_competing_processes() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let wallet = dir.path().join("receive.wallet");
+    let info = decode(command("init-v2", &wallet).arg("2").output()?)?;
+    assert_eq!(info["profile"], "KCO2");
+    let guard = info["head"].as_str().ok_or("missing head")?;
+    refuses(
+        signing_command(&wallet, guard, "1050000000", "direct").output()?,
+        "positive vault change",
+    );
+    assert_eq!(
+        decode(command("inspect", &wallet).output()?)?["bound"],
+        false
+    );
+
+    let race = |mode| {
+        signing_command(&wallet, guard, "20000000000", mode)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+    };
+    let direct = race("direct")?;
+    let receipt = race("receipt")?;
+    let direct = direct.wait_with_output()?;
+    let receipt = receipt.wait_with_output()?;
+    assert_ne!(direct.status.success(), receipt.status.success());
+    let (mode, success, losing) = if direct.status.success() {
+        ("direct", direct, receipt)
+    } else {
+        ("receipt", receipt, direct)
+    };
+    refuses(losing, "different spend");
+    let signed = decode(success)?;
+    assert_eq!(signed["mode"], mode);
+    assert_eq!(signed["profile"], "KCO2");
+    assert_eq!(signed["destination"], RECIPIENT);
+    assert_eq!(signed["covenant_id"], "77".repeat(32));
+    assert_eq!(signed["min_receive"], 100000000);
+    assert_eq!(signed["allowance"], 50000000);
+    assert_eq!(
+        decode(signing_command(&wallet, guard, "22000000000", mode).output()?)?,
+        signed
+    );
+    assert_eq!(
+        decode(command("inspect", &wallet).output()?)?["bound"],
+        true
+    );
+    assert_eq!(
+        signed["proof"].as_str().ok_or("missing proof")?.len(),
+        kaspa_chain_ots::ots::PROOF_BYTES * 2
+    );
+
+    let next_guard = signed["previous"]
+        .as_str()
+        .ok_or("missing successor guard")?;
+    let next_wallet = dir.path().join("next.wallet");
+    let next = decode(command("init-v2", &next_wallet).arg("2").output()?)?;
+    let replacement = next["head"].as_str().ok_or("missing rollover head")?;
+    let receiver_id = "88".repeat(32);
+    let rotated = decode(
+        command("sign-v2", &wallet)
+            .args([
+                next_guard,
+                &"77".repeat(32),
+                "100000000",
+                "22000000000",
+                "1000000000",
+                "50000000",
+                "credit",
+                &receiver_id,
+                replacement,
+            ])
+            .output()?,
+    )?;
+    assert_eq!(rotated["previous"], replacement);
+    assert_eq!(rotated["slot"], 1);
+    assert_eq!(rotated["mode"], "credit");
+    assert_eq!(rotated["destination"], receiver_id);
+    Ok(())
+}
+
+#[test]
+fn wallets_reject_cross_profile_release_and_binding_other_public_fields() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let v1 = dir.path().join("v1.wallet");
+    let v2 = dir.path().join("v2.wallet");
+    let old = decode(command("init", &v1).arg("2").output()?)?;
+    let new = decode(command("init-v2", &v2).arg("2").output()?)?;
+    let old_guard = old["head"].as_str().ok_or("missing v1 head")?;
+    let guard = new["head"].as_str().ok_or("missing v2 head")?;
+    refuses(
+        signing_command(&v1, old_guard, "20000000000", "direct").output()?,
+        "wrong wallet profile",
+    );
+    refuses(
+        command("sign", &v2)
+            .args([
+                guard,
+                &"01".repeat(32),
+                "0",
+                "20000000000",
+                "18950000000",
+                "1000000000",
+                RECIPIENT,
+            ])
+            .output()?,
+        "wrong wallet profile",
+    );
+    assert_eq!(decode(command("inspect", &v1).output()?)?["bound"], false);
+    assert_eq!(decode(command("inspect", &v2).output()?)?["bound"], false);
+    decode(signing_command(&v2, guard, "20000000000", "direct").output()?)?;
+    let id = "77".repeat(32);
+    let wrong_id = "78".repeat(32);
+    let other_spk = format!("0000aa20{}87", "01".repeat(32));
+    let base = [
+        guard,
+        &id,
+        "100000000",
+        "20000000000",
+        "1000000000",
+        "50000000",
+        "direct",
+        RECIPIENT,
+    ];
+    for (i, replacement) in [
+        (1, wrong_id.as_str()),
+        (2, "200000000"),
+        (4, "900000000"),
+        (5, "50000001"),
+        (6, "receipt"),
+        (7, other_spk.as_str()),
+    ] {
+        let mut changed = base;
+        changed[i] = replacement;
+        refuses(
+            command("sign-v2", &v2).args(changed).output()?,
+            "different spend",
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn one_wallet_witness_authorizes_the_same_payment_before_and_after_a_topup() -> Result<()> {
+    for mode in ["direct", "receipt"] {
+        let dir = tempfile::tempdir()?;
+        let wallet = dir.path().join("vault.wallet");
+        let file = dir.path().join("signed.json");
+        let info = decode(command("init-v2", &wallet).arg("2").output()?)?;
+        let guard = info["head"].as_str().ok_or("missing head")?;
+        let signed = decode(signing_command(&wallet, guard, "20000000000", mode).output()?)?;
+        fs::write(&file, serde_json::to_vec(&signed)?)?;
+        let mut witnesses = vec![];
+        for (source, index, value) in [
+            (0x11, u32::MAX, 20_000_000_000u64),
+            (0x22, 0, 22_000_000_000u64),
+        ] {
+            let txid = hex::encode([source; 32]);
+            let result = decode(
+                Command::new(env!("CARGO_BIN_EXE_receive-vault"))
+                    .arg("--assemble")
+                    .arg(&file)
+                    .args([txid.as_str(), &index.to_string(), &value.to_string()])
+                    .output()?,
+            )?;
+            let tx: Transaction = serde_json::from_value(result["transaction"].clone())?;
+            let spent: UtxoEntry = serde_json::from_value(result["assumed_utxo"].clone())?;
+            assert_eq!(
+                tx.inputs[0].previous_outpoint.transaction_id.to_string(),
+                txid
+            );
+            assert_eq!(tx.inputs[0].previous_outpoint.index, index);
+            assert_eq!(spent.amount, value);
+            assert_eq!(tx.outputs[0].value, value - 1_050_000_000);
+            assert_eq!(tx.outputs[1].value, 1_000_000_000);
+            assert_eq!(tx.outputs[1].covenant.is_some(), mode == "receipt");
+            assert_eq!(result["fee_sompi"], 50_000_000);
+            assert!(result["script_units"].as_u64().ok_or("missing meter")? > 0);
+            witnesses.push(tx.inputs[0].signature_script.clone());
+        }
+        assert_eq!(witnesses[0], witnesses[1]);
+    }
+    Ok(())
+}
+
+#[test]
+fn address_by_covenant_id_credits_an_existing_key_without_using_its_wallet() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let sender = dir.path().join("sender.wallet");
+    let receiver = dir.path().join("receiver.wallet");
+    let file = dir.path().join("credit.json");
+    let sender_init = decode(command("init-v2", &sender).arg("2").output()?)?;
+    let receiver_init = decode(command("init-v2", &receiver).arg("2").output()?)?;
+    let guard = sender_init["head"].as_str().ok_or("missing sender head")?;
+    let receiving_guard = receiver_init["head"]
+        .as_str()
+        .ok_or("missing receiver head")?;
+    let sender_id = "77".repeat(32);
+    let receiver_id = "aa".repeat(32);
+    let payment = |destination: &str| {
+        let mut c = command("sign-v2", &sender);
+        c.args([
+            guard,
+            &sender_id,
+            "100000000",
+            "20000000000",
+            "1000000000",
+            "50000000",
+            "credit",
+            destination,
+        ]);
+        c
+    };
+    for invalid in [&sender_id, &"00".repeat(32), &"22".repeat(31)] {
+        assert!(!payment(invalid).output()?.status.success());
+    }
+    assert_eq!(
+        decode(command("inspect", &sender).output()?)?["bound"],
+        false
+    );
+    let signed = decode(payment(&receiver_id).output()?)?;
+    fs::write(&file, serde_json::to_vec(&signed)?)?;
+    let assembled = decode(
+        Command::new(env!("CARGO_BIN_EXE_receive-vault"))
+            .arg("--assemble")
+            .arg(&file)
+            .args([
+                &"11".repeat(32),
+                "2",
+                "20000000000",
+                &"22".repeat(32),
+                "3",
+                "30000000000",
+                receiving_guard,
+                "100000000",
+            ])
+            .output()?,
+    )?;
+    let tx: Transaction = serde_json::from_value(assembled["transaction"].clone())?;
+    assert_eq!(tx.inputs.len(), 2);
+    assert_eq!(tx.outputs.len(), 2);
+    assert_eq!(tx.outputs[0].value, 18_950_000_000);
+    assert_eq!(tx.outputs[1].value, 31_000_000_000);
+    assert_eq!(
+        tx.outputs[0]
+            .covenant
+            .ok_or("missing sender continuation")?
+            .covenant_id
+            .to_string(),
+        sender_id
+    );
+    assert_eq!(
+        tx.outputs[1]
+            .covenant
+            .ok_or("missing recipient continuation")?
+            .covenant_id
+            .to_string(),
+        receiver_id
+    );
+    assert_eq!(
+        decode(command("inspect", &receiver).output()?)?["bound"],
+        false
+    );
+    Ok(())
+}

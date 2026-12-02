@@ -1,4 +1,4 @@
-//! Fixed-sum, base-16 one-time signatures for the KCO1 covenant.
+//! Fixed-sum, base-16 one-time signatures for the KCO1 and KCO2 covenants.
 //! The security assumptions and exact encodings are in `docs/cryptography.md`.
 
 pub type Word = [u8; 32];
@@ -35,9 +35,9 @@ fn chain(mut state: Word, steps: u8) -> Word {
     state
 }
 
-fn challenge(salt: &Word, transcript: &[u8]) -> [u8; CHAINS] {
+fn challenge(domain: &[u8], salt: &Word, transcript: &[u8]) -> [u8; CHAINS] {
     let mut hasher = blake3::Hasher::new();
-    hasher.update(b"KCO1/msg");
+    hasher.update(domain);
     hasher.update(salt);
     hasher.update(transcript);
     let digest = hasher.finalize();
@@ -79,10 +79,19 @@ impl SigningKey {
 
     /// Consume this key and sign one canonical transaction transcript.
     pub fn sign(self, transcript: &[u8]) -> Signature {
+        self.sign_in_domain(b"KCO1/msg", transcript)
+    }
+
+    /// Sign a KCO2 vault intent. Dedicate the seed to exactly one profile.
+    pub fn sign_v2(self, transcript: &[u8]) -> Signature {
+        self.sign_in_domain(b"KCO2/msg", transcript)
+    }
+
+    fn sign_in_domain(self, domain: &[u8], transcript: &[u8]) -> Signature {
         let nonce_key = keyed_hash(&self.seed, &[b"KCO1/nonce", transcript]);
         for attempt in 0..=u64::MAX {
             let salt = keyed_hash(&nonce_key, &[b"KCO1/trial", &attempt.to_le_bytes()]);
-            let digits = challenge(&salt, transcript);
+            let digits = challenge(domain, &salt, transcript);
             if valid_sum(&digits) {
                 let mut proof = Vec::with_capacity(PROOF_BYTES);
                 for (index, digit) in digits.into_iter().enumerate() {
@@ -105,10 +114,18 @@ pub fn link(previous: Word, pk: Word) -> Word {
 }
 
 pub fn verify(pk: Word, transcript: &[u8], sig: &Signature) -> bool {
+    verify_in_domain(b"KCO1/msg", pk, transcript, sig)
+}
+
+pub fn verify_v2(pk: Word, transcript: &[u8], sig: &Signature) -> bool {
+    verify_in_domain(b"KCO2/msg", pk, transcript, sig)
+}
+
+fn verify_in_domain(domain: &[u8], pk: Word, transcript: &[u8], sig: &Signature) -> bool {
     if sig.proof.len() != PROOF_BYTES {
         return false;
     }
-    let digits = challenge(&sig.salt, transcript);
+    let digits = challenge(domain, &sig.salt, transcript);
     if !valid_sum(&digits) {
         return false;
     }
@@ -180,7 +197,7 @@ mod tests {
         let pk = key.public_key();
         let salt = [0; 32];
         let transcript = b"off-sum test";
-        let digits = challenge(&salt, transcript);
+        let digits = challenge(b"KCO1/msg", &salt, transcript);
         assert!(!valid_sum(&digits));
         let mut proof = Vec::new();
         for (i, digit) in digits.into_iter().enumerate() {

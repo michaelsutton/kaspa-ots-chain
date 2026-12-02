@@ -1,0 +1,49 @@
+# Signing through a borrowed receive
+
+A borrowed receive replaces the outpoint while preserving the vault’s guard and increasing its balance. The funding sender learns the guard already present in the covenant state. The sender does not need the owner’s seed, public-key preimage, salt or one-time signature.
+
+## An offline payment in PowerShell
+
+Use a new private file for each wallet. `init-v2` creates a KCO2 guard chain. KCO1 and KCO2 use separate file formats and slot-key derivation domains. The V1 `init` and `sign` commands still accept existing KCO1 wallets.
+
+```powershell
+$sender = cargo run --quiet --bin chain-wallet -- init-v2 sender.wallet 2 | ConvertFrom-Json
+$receiver = cargo run --quiet --bin chain-wallet -- init-v2 receiver.wallet 2 | ConvertFrom-Json
+$senderId = '77' * 32
+$receiverId = 'aa' * 32
+$senderOutpointTx = '11' * 32
+$receiverOutpointTx = '22' * 32
+cargo run --quiet --bin chain-wallet -- sign-v2 sender.wallet $sender.head $senderId 100000000 20000000000 1000000000 50000000 credit $receiverId | Set-Content -Encoding utf8 credit.json
+cargo run --quiet --bin receive-vault -- --assemble credit.json $senderOutpointTx 2 20000000000 $receiverOutpointTx 3 30000000000 $receiver.head 100000000
+cargo run --quiet --bin chain-wallet -- inspect receiver.wallet
+```
+
+All IDs, balances and outpoints above are fixtures. `$senderId` and `$receiverId` stand for the distinct covenant IDs established at genesis. The printed `head` is the public guard for the new vault. Record the authenticated funding transaction and covenant ID. Anyone can create a different covenant with a copied public guard. The CLI takes the expected ID from the caller and binds the selected slot to it on signing a payment. Only the sender’s owner slot becomes bound in this example. The sender retains 18,950,000,000 sompi, the existing receiver balance grows from 30,000,000,000 to 31,000,000,000 sompi and the transaction pays 50,000,000 sompi as its fee.
+
+The command takes these arguments, with all amounts in sompi.
+
+```text
+chain-wallet sign-v2 FILE CURRENT_GUARD COVENANT_ID MIN_RECEIVE LIVE_BALANCE PAYMENT ALLOWANCE MODE TARGET_HEX [ROLLOVER_HEAD]
+```
+
+| Mode | Target | Payment |
+| --- | --- | --- |
+| `direct` | Hex of the complete versioned script public key | Pays the chosen script in an ordinary output. |
+| `receipt` | Hex of the complete versioned script public key | Creates a typed Receipt under the sender’s covenant ID, payable to the chosen script. |
+| `credit` | 32-byte recipient covenant ID in hex | Increases an existing distinct vault’s balance. Its key and policy survive the receive. |
+
+The signer sets the recipient amount and the exact local allowance. Vault change equals its current value minus those two numbers. In a composed transaction the assembler may allocate that allowance to fees or other outputs. The owner authorizes this full amount to leave the vault. Other inputs can fund additional fees.
+
+For `direct` and `receipt`, the assembler takes the signed file followed by the sender’s current transaction ID, output index and balance. For `credit`, append the recipient’s current transaction ID, output index, balance, public guard and receive threshold, as shown above. Validate the receiver’s threshold before signing an irrevocable credit. The signer only knows the destination ID and cannot verify an unprovided recipient UTXO.
+
+Only the terminal slot accepts a replacement head. Initialize a distinct fresh KCO2 wallet first and provide its public head as the final argument. Protect that file before signing the rollover. `inspect FILE [GUARD]` reports the local slot and its reservation status.
+
+## What survives an incoming deposit
+
+The owner signs a payment intent for the live guard. Outpoint and balance can change when deposits arrive, so the transaction builder reads them again when preparing the actual spend. A confirmed borrow can obsolete a transaction you already assembled. Reassemble the **same recorded intent and witness** against the new live input. Verify the covenant identity, guard and receive policy on the successor before doing so. Any additional deposit stays in the continuation under the signed debit rules.
+
+The wallet preflights the supplied sender balance and rejects a debit that leaves zero or negative change. The observed balance stays out of the signed transcript and JSON. Reading the same file after a borrow and requesting the same authorization produces the same signature. The journal also binds the sender’s covenant ID, guard, successor guard, threshold, mode, destination, payment and allowance. Reusing a slot with any different signed terms fails before a new witness can leave the process.
+
+Treat publication of a payment witness as irreversible authorization, including when a borrow confirms first. A different destination or debit needs a fresh key after the authorized payment advances the guard. A provisional or absent confirmation does not make another signature safe. One key epoch must have a single live authority. Never initialize independent vaults with a reused guard or restore a pre-signing wallet snapshot.
+
+The wallet is an offline fixture signer. Operators must discover and validate real UTXOs independently. The journal assumes one trusted local file, a filesystem that honors OS locks and durable writes, and no rollback or cloning. [Wallet storage and failure behavior](wallet.md)

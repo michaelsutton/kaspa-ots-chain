@@ -1,0 +1,61 @@
+// Exactly 15 - digit rounds: each zero bit in the low nibble contributes
+// its place value. Keeping the hashes in groups of at most four limits the
+// size of the code emitted by the current SilverScript compiler.
+fn endpoint(byte[32] node, int digit) -> byte[32] {
+    byte[32] x = node;
+    if (digit % 2 == 0) {
+        x = blake3(byte[](x));
+    }
+    if (digit % 4 < 2) {
+        x = blake3(byte[](blake3(byte[](x))));
+    }
+    if (digit % 8 < 4) {
+        x = blake3(byte[](blake3(byte[](blake3(byte[](blake3(byte[](x))))))));
+    }
+    if (digit < 8) {
+        x = blake3(byte[](blake3(byte[](blake3(byte[](blake3(byte[](x))))))));
+        x = blake3(byte[](blake3(byte[](blake3(byte[](blake3(byte[](x))))))));
+    }
+    return x;
+}
+
+// For each byte 16*h + l, adding 15*l and dividing by 16 gives h + l.
+// The same calculation on seven packed bytes leaves each sum in its own
+// byte. Since 256 = 1 mod 255 and the total is <= 210, the residue is exact.
+// A zero high byte makes both little-endian script numbers nonnegative.
+fn nibble_sum(byte[7] digits) -> int {
+    byte[7] low = digits & byte[7](0x0f0f0f0f0f0f0f);
+    int low_value = int(byte[8](byte[](low + byte[1](0x00))));
+    int value = int(byte[8](byte[](digits + byte[1](0x00))));
+    int result = ((value + 15 * low_value) / 16) % 255;
+    return result;
+}
+
+fn recover_key(byte[32] digest, byte[] proof) -> byte[32] {
+    require(proof.length == 2048);
+    int sum = nibble_sum(byte[7](digest.slice(0, 7)));
+    sum = sum + nibble_sum(byte[7](digest.slice(7, 14)));
+    sum = sum + nibble_sum(byte[7](digest.slice(14, 21)));
+    sum = sum + nibble_sum(byte[7](digest.slice(21, 28)));
+    sum = sum + nibble_sum(byte[7](byte[](digest.slice(28, 32) + byte[3](0x000000))));
+    require(sum == 480);
+
+    // Assemble groups of sixteen endpoints to avoid copying the entire
+    // growing buffer for each pair. The public key is one flat hash.
+    byte[] ends = byte[]("KCO1/pk");
+    for (group, 0, 4, 4) {
+        byte[] group_ends = byte[]("");
+        byte[] digits = digest.slice(8 * group, 8 * group + 8);
+        byte[] nodes = proof.slice(512 * group, 512 * group + 512);
+        for (i, 0, 8, 8) {
+            int pair = unsigned(digits[i]);
+            int offset = 64 * i;
+            byte[32] high_node = byte[32](nodes.slice(offset, offset + 32));
+            byte[32] low_node = byte[32](nodes.slice(offset + 32, offset + 64));
+            group_ends = byte[](group_ends + endpoint(high_node, pair / 16)
+                + endpoint(low_node, pair % 16));
+        }
+        ends = byte[](ends + group_ends);
+    }
+    return blake3(ends);
+}

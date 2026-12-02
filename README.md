@@ -1,8 +1,12 @@
 # Kaspa Chain OTS
 
-A Kaspa vault can authorize a payment to a payee chosen **after funding**, using a 32-byte secret seed per one-time key and a 32-byte guard on the vault. Each spend discloses **2,112 bytes of cryptographic material**. The verifier recovers the public key from the signature and advances to the next guard. There is no Merkle path.
+A Kaspa vault can **receive KAS while its owner is offline and keep the same one-time key**. Sending KAS uses one hash-based signature and advances a 32-byte guard. The payee can be chosen after funding. Both operations run in Argent and SilverScript on Rusty Kaspa's covenant VM.
 
-The repository contains an Argent contract, its generated SilverScript, a Rust signer, an offline transaction builder, and an executable Lamport comparison. The demo runs a genesis transaction and two linked payments through Rusty Kaspa's budgeted script engine. Both vault payments use hash-based authorization. Funding and payee scripts in the demo use public, disposable fixtures.
+The **KCO2 receive vault** borrows the recipient's existing UTXO, recreates its exact script and guard, and requires its balance to grow by at least a public minimum. A sender vault can pay a recipient vault by covenant ID and verify the actual increase. An owner can also pay an ordinary script or issue a claimable receipt under the sender's ID. The wallet signs an exact local debit. If a deposit wins a race with an outgoing payment, the wallet can rebuild that payment with the original proof. [Receive contract and transaction diagrams](docs/receive-vault.md) · [Offline wallet](docs/receive-wallet.md) · [Donor API](docs/donor.md)
+
+The live KCO2 Vault redeem script is **7,073 bytes**, 487 bytes larger than the original. The measured transactions fit **33 ordinary top-ups**, **26 self-funded direct payments**, or **14 sponsored vault-to-vault credits** in an otherwise empty block, assuming independent vaults and the fixture amounts. [Transaction sizes and block mass](docs/receive-vault.md#what-fits-in-a-block)
+
+The original **KCO1 payment vault** provides a compact benchmark. Each payment carries 2,112 bytes of cryptographic fields, including the successor guard. The verifier recovers the one-time public key from the signature and walks a sequential chain of guards. There is no Merkle path. The table compares this original profile with a packed Lamport implementation.
 
 | Ordinary payment, same inputs and output values | Chain OTS | Packed Lamport |
 | --- | ---: | ---: |
@@ -33,13 +37,14 @@ Run the demo, the baseline and the tests inside `kaspa-chain-ots`.
 
 ```sh
 cargo run --locked
+cargo run --locked --bin receive-vault
 cargo run --locked -- --lamport
 cargo test --locked
 ```
 
-The first command compiles the Argent vault and prints the redeem-script size, transaction size estimate, script units and mass for both payments. The second compiles and executes the comparison vault with the same transaction shape. The build writes portable compiler artifacts and plain SilverScript under `build/`. A cached workspace can use `--offline --target-dir ../argent-lang/argent/target` as Cargo options.
+The default demo measures KCO1. The receive-vault demo executes a funded deposit, a rebased payment, a two-vault batch, a receipt claim and a vault-to-vault transfer. Funding and sponsor keys in the demos are public fixtures. The Lamport command executes the comparison vault on the original payment shape. The build writes portable compiler artifacts and plain SilverScript under `build/`. A cached workspace can use `--offline --target-dir ../argent-lang/argent/target` as Cargo options.
 
-## How one payment works
+## How a KCO1 payment works
 
 1. **Prepare keys.** For each one-time key, derive 64 pseudorandom secret starts from its seed and hash each forward 15 times. Hash the 64 endpoints in order to get a 32-byte public key. Link each public key to its predecessor guard, starting from a zero tail. Fund exactly one authority UTXO at the resulting head.
 2. **Choose a payment.** The signer encodes the actual spent outpoint, input value, successor guard, retained value, payment value and versioned payee script. It searches for a salt that makes the 64 hexadecimal digits of the transaction digest sum to 480. It reveals one intermediate value per chain.
@@ -52,7 +57,8 @@ The signature itself is 2,080 bytes for the 64 chain values and salt. The remain
 
 | Question | Source |
 | --- | --- |
-| What exactly does the chain enforce? | [Argent vault](contracts/chain_vault.ag) · [generated SilverScript](contracts/generated/Vault.sil) · [transaction profile](docs/spend.md) |
+| How does borrowing work for native KAS? | [KCO2 Argent vault](contracts/receive_vault.ag) · [generated SilverScript](contracts/generated/receive/Vault.sil) · [deposit, spend and replay rules](docs/receive-vault.md) |
+| What does the original compact payment enforce? | [KCO1 Argent vault](contracts/chain_vault.ag) · [generated SilverScript](contracts/generated/Vault.sil) · [transaction profile](docs/spend.md) |
 | How are secrets generated and signatures verified? | [Rust implementation](src/ots.rs) · [algorithm, test vector and literature](docs/cryptography.md) |
 | How do I use my own disposable keys? | [Offline signer, reservation journal and transaction assembly](docs/wallet.md) |
 | Why use hexadecimal digits? | [Seven-radix compiler comparison](docs/profiles.md) |

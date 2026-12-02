@@ -147,6 +147,10 @@ def main():
     args = parser.parse_args()
     compiler = args.argentc.resolve()
     source = SOURCE.read_text(encoding="utf-8")
+    # Each probe is compiled in isolation. Inline the shared verifier at its
+    # original position so candidates can replace it without an import tree.
+    source = source.replace('import "./ots.ag";', '', 1)
+    source = source.replace("actor Vault owns", (SOURCE.parent / "ots.ag").read_text(encoding="utf-8") + "\nactor Vault owns", 1)
     profiles = [("shipped", 16, 480), ("generated", 16, 512)]
     for bits in range(2, 9):
         radix = 1 << bits

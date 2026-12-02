@@ -1,0 +1,110 @@
+import "./ots.ag";
+
+state VaultState {
+    byte[32] guard;
+    int min_receive;
+}
+
+state ReceiptState {
+    byte[32] destination_hash;
+}
+
+// Each entry derives a 32-byte zero word by XORing a fixed-width field
+// with itself. Reusing it avoids embedding zero literals in the P2SH script.
+fn native_spend(byte[32] zero) {
+    require(tx.version == 1);
+    require(OpTxLockTime() == 0);
+    require(OpTxInputSeq(this.activeInputIndex) == (0 as byte[8]));
+    require(OpTxSubnetId() == byte[20](zero.slice(0, 20)));
+    require(OpTxGas() == 0);
+    require(OpTxPayloadLen() == 0);
+    require(OpInputCovenantId(this.activeInputIndex) != zero);
+}
+
+actor Vault owns VaultState {
+    entry receive() emits next: Vault {
+        byte[32] zero = byte[32](guard ^ guard);
+        native_spend(zero);
+        require(min_receive > 0);
+        require(next.value - self.value >= min_receive);
+        become next <- self;
+    }
+
+    // One authorizing Vault per verified genesis. Every pay preserves that
+    // one Vault. A Receipt can only exit to the ordinary payment script.
+    entry pay(byte[32] previous, int allowance, int mode, byte[] destination,
+        byte[32] salt, byte[] proof) emits { next: Vault, receipts: Receipt[0..=1] } {
+        int i = this.activeInputIndex;
+        byte[32] id = OpInputCovenantId(i);
+        byte[32] zero = byte[32](id ^ id);
+        native_spend(zero);
+        require(min_receive > 0);
+        require(previous != zero);
+        require(previous != guard);
+        require(allowance >= 0);
+        int amount = 0;
+        ReceiptState[] payout_states;
+        if (mode == 1) {
+            require(receipts.length == 1);
+            require(destination.length >= 2);
+            amount = receipts[0].value;
+            ReceiptState payout = { destination_hash: blake3(destination) };
+            payout_states = payout_states.append(payout);
+        } else {
+            require(receipts.length == 0);
+            if (mode == 0) {
+                int payee = OpAuthOutputIdx(i, 0) + 1;
+                require(OpOutputCovenantId(payee) == zero);
+                require(tx.outputs[payee].scriptPubKey == destination);
+                amount = tx.outputs[payee].value;
+            } else {
+                require(mode == 2);
+                // Pairing by input order prevents two of our senders from
+                // both claiming credit for the same recipient balance delta.
+                int receiver = i + 1;
+                byte[32] target_id = OpInputCovenantId(receiver);
+                require(target_id != zero);
+                require(target_id != id);
+                require(destination == byte[](target_id));
+                require(OpAuthOutputCount(receiver) == 1);
+                int credited = OpAuthOutputIdx(receiver, 0);
+                require(tx.outputs[credited].scriptPubKey == tx.inputs[receiver].scriptPubKey);
+                amount = tx.outputs[credited].value - tx.inputs[receiver].value;
+            }
+        }
+        require(amount > 0);
+        require(self.value - next.value - amount == allowance);
+        byte[] intent = byte[](byte[]("KCO2/pay") + id + guard + previous
+            + (min_receive as byte[8]) + (amount as byte[8]) + (allowance as byte[8])
+            + (mode as byte[1]) + destination);
+        byte[32] digest = blake3(byte[](byte[]("KCO2/msg") + salt + intent));
+        byte[32] pk = recover_key(digest, proof);
+        if (blake3(byte[](byte[]("KCO1/link") + previous + pk)) != guard) {
+            require(blake3(byte[](byte[]("KCO1/link") + zero + pk)) == guard);
+        }
+        VaultState updated = { guard: previous, min_receive: min_receive };
+        become { next <- Vault(updated), receipts <- Receipt[](payout_states) };
+    }
+}
+
+actor Receipt owns ReceiptState {
+    // Anyone may deliver the entire receipt to its committed ordinary script.
+    // An ordinary input may sponsor fees. There is no same-ID successor.
+    entry claim() emits none {
+        byte[32] zero = byte[32](destination_hash ^ destination_hash);
+        native_spend(zero);
+        require(this.activeInputIndex == 0);
+        require(tx.inputs.length <= 2);
+        if (tx.inputs.length == 2) {
+            require(OpInputCovenantId(1) == zero);
+        }
+        require(OpOutputCovenantId(0) == zero);
+        require(tx.outputs[0].value == self.value);
+        require(blake3(tx.outputs[0].scriptPubKey) == destination_hash);
+    }
+}
+
+app ReceiveVault {
+    actor Vault;
+    actor Receipt;
+}

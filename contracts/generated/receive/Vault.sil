@@ -1,0 +1,154 @@
+pragma silverscript ^0.1.0;
+
+contract Vault(byte[32] gen__init_receipt_template, byte[32] init_guard, int init_min_receive) {
+    struct VaultState {
+        byte[32] guard;
+        int min_receive;
+    }
+
+    struct ReceiptState {
+        byte[32] destination_hash;
+    }
+
+    byte[32] gen__receipt_template = gen__init_receipt_template;
+
+    byte[32] guard = init_guard;
+
+    int min_receive = init_min_receive;
+
+    function native_spend(byte[32] gen__glob_zero) {
+        require(tx.version == 1);
+        require(OpTxLockTime() == 0);
+        require(OpTxInputSeq(this.activeInputIndex) == 0 as byte[8]);
+        require(OpTxSubnetId() == byte[20](gen__glob_zero.slice(0, 20)));
+        require(OpTxGas() == 0);
+        require(OpTxPayloadLen() == 0);
+        require(OpInputCovenantId(this.activeInputIndex) != gen__glob_zero);
+    }
+
+    function endpoint(byte[32] gen__glob_node, int gen__glob_digit): byte[32] {
+        byte[32] gen__glob_x = gen__glob_node;
+        if (gen__glob_digit % 2 == 0) {
+            gen__glob_x = blake3(byte[](gen__glob_x));
+        }
+        if (gen__glob_digit % 4 < 2) {
+            gen__glob_x = blake3(byte[](blake3(byte[](gen__glob_x))));
+        }
+        if (gen__glob_digit % 8 < 4) {
+            gen__glob_x = blake3(byte[](blake3(byte[](blake3(byte[](blake3(byte[](gen__glob_x))))))));
+        }
+        if (gen__glob_digit < 8) {
+            gen__glob_x = blake3(byte[](blake3(byte[](blake3(byte[](blake3(byte[](gen__glob_x))))))));
+            gen__glob_x = blake3(byte[](blake3(byte[](blake3(byte[](blake3(byte[](gen__glob_x))))))));
+        }
+        return(gen__glob_x);
+    }
+
+    function nibble_sum(byte[7] gen__glob_digits): int {
+        byte[7] gen__glob_low = gen__glob_digits & byte[7](0x0f0f0f0f0f0f0f);
+        int gen__glob_low_value = int(byte[8](byte[](gen__glob_low + byte[1](0x00))));
+        int gen__glob_value = int(byte[8](byte[](gen__glob_digits + byte[1](0x00))));
+        int gen__glob_result = (gen__glob_value + 15 * gen__glob_low_value) / 16 % 255;
+        return(gen__glob_result);
+    }
+
+    function recover_key(byte[32] gen__glob_digest, byte[] gen__glob_proof): byte[32] {
+        require(gen__glob_proof.length == 2048);
+        int gen__glob_sum = nibble_sum(byte[7](gen__glob_digest.slice(0, 7)));
+        gen__glob_sum = gen__glob_sum + nibble_sum(byte[7](gen__glob_digest.slice(7, 14)));
+        gen__glob_sum = gen__glob_sum + nibble_sum(byte[7](gen__glob_digest.slice(14, 21)));
+        gen__glob_sum = gen__glob_sum + nibble_sum(byte[7](gen__glob_digest.slice(21, 28)));
+        gen__glob_sum = gen__glob_sum + nibble_sum(byte[7](byte[](gen__glob_digest.slice(28, 32) + byte[3](0x000000))));
+        require(gen__glob_sum == 480);
+        byte[] gen__glob_ends = byte[]("KCO1/pk");
+        for (gen__glob_group, 0, 4, 4) {
+            byte[] gen__glob_group_ends = byte[]("");
+            byte[] gen__glob_digits = gen__glob_digest.slice(8 * gen__glob_group, 8 * gen__glob_group + 8);
+            byte[] gen__glob_nodes = gen__glob_proof.slice(512 * gen__glob_group, 512 * gen__glob_group + 512);
+            for (gen__glob_i, 0, 8, 8) {
+                int gen__glob_pair = unsigned(gen__glob_digits[gen__glob_i]);
+                int gen__glob_offset = 64 * gen__glob_i;
+                byte[32] gen__glob_high_node = byte[32](gen__glob_nodes.slice(gen__glob_offset, gen__glob_offset + 32));
+                byte[32] gen__glob_low_node = byte[32](gen__glob_nodes.slice(gen__glob_offset + 32, gen__glob_offset + 64));
+                gen__glob_group_ends = byte[](gen__glob_group_ends + endpoint(gen__glob_high_node, gen__glob_pair / 16) + endpoint(gen__glob_low_node, gen__glob_pair % 16));
+            }
+            gen__glob_ends = byte[](gen__glob_ends + gen__glob_group_ends);
+        }
+        return(blake3(gen__glob_ends));
+    }
+
+    function gen__checked_range_index(int gen__range_index, int gen__range_count): int {
+        require(gen__range_index >= 0);
+        require(gen__range_index < gen__range_count);
+        return(gen__range_index);
+    }
+
+    entry receive() {
+        require(OpAuthOutputCount(this.activeInputIndex) == 1);
+        int gen__next_output_idx = OpAuthOutputIdx(this.activeInputIndex, 0);
+        byte[32] zero = byte[32](guard ^ guard);
+        native_spend(zero);
+        require(min_receive > 0);
+        require(tx.outputs[gen__next_output_idx].value - tx.inputs[this.activeInputIndex].value >= min_receive);
+        require(tx.outputs[gen__next_output_idx].scriptPubKey == tx.inputs[this.activeInputIndex].scriptPubKey);
+    }
+
+    entry pay(byte[32] previous, int allowance, int mode, byte[] destination, byte[32] salt, byte[] proof, byte[] gen__receipt_prefix, byte[] gen__receipt_suffix) {
+        int gen__next_output_idx = OpAuthOutputIdx(this.activeInputIndex, 0);
+        int gen__receipts_output_count = OpAuthOutputCount(this.activeInputIndex) - 1;
+        require(gen__receipts_output_count >= 0);
+        require(gen__receipts_output_count <= 1);
+        int i = this.activeInputIndex;
+        byte[32] id = OpInputCovenantId(i);
+        byte[32] zero = byte[32](id ^ id);
+        native_spend(zero);
+        require(min_receive > 0);
+        require(previous != zero);
+        require(previous != guard);
+        require(allowance >= 0);
+        int amount = 0;
+        ReceiptState[] payout_states;
+        if (mode == 1) {
+            require(gen__receipts_output_count == 1);
+            require(destination.length >= 2);
+            amount = tx.outputs[OpAuthOutputIdx(this.activeInputIndex, 1 + gen__checked_range_index(0, gen__receipts_output_count))].value;
+            ReceiptState payout = ReceiptState {destination_hash: blake3(destination)};
+            payout_states = payout_states.append(payout);
+        } else {
+            require(gen__receipts_output_count == 0);
+            if (mode == 0) {
+                int payee = OpAuthOutputIdx(i, 0) + 1;
+                require(OpOutputCovenantId(payee) == zero);
+                require(tx.outputs[payee].scriptPubKey == destination);
+                amount = tx.outputs[payee].value;
+            } else {
+                require(mode == 2);
+                int receiver = i + 1;
+                byte[32] target_id = OpInputCovenantId(receiver);
+                require(target_id != zero);
+                require(target_id != id);
+                require(destination == byte[](target_id));
+                require(OpAuthOutputCount(receiver) == 1);
+                int credited = OpAuthOutputIdx(receiver, 0);
+                require(tx.outputs[credited].scriptPubKey == tx.inputs[receiver].scriptPubKey);
+                amount = tx.outputs[credited].value - tx.inputs[receiver].value;
+            }
+        }
+        require(amount > 0);
+        require(tx.inputs[this.activeInputIndex].value - tx.outputs[gen__next_output_idx].value - amount == allowance);
+        byte[] intent = byte[](byte[]("KCO2/pay") + id + guard + previous + min_receive as byte[8] + amount as byte[8] + allowance as byte[8] + mode as byte[1] + destination);
+        byte[32] digest = blake3(byte[](byte[]("KCO2/msg") + salt + intent));
+        byte[32] pk = recover_key(digest, proof);
+        if (blake3(byte[](byte[]("KCO1/link") + previous + pk)) != guard) {
+            require(blake3(byte[](byte[]("KCO1/link") + zero + pk)) == guard);
+        }
+        VaultState updated = VaultState {guard: previous, min_receive: min_receive};
+        State gen__0_route_physical_next = State {gen__receipt_template: gen__receipt_template, guard: updated.guard, min_receive: updated.min_receive};
+        validateOutputState(gen__next_output_idx, gen__0_route_physical_next);
+        require(payout_states.length == gen__receipts_output_count);
+        for (gen__receipts_output_position, 0, gen__receipts_output_count, 1) {
+            ReceiptState gen__1_route_source_receipts = payout_states[gen__receipts_output_position];
+            validateOutputStateWithTemplate(OpAuthOutputIdx(this.activeInputIndex, 1 + gen__receipts_output_position), gen__1_route_source_receipts, gen__receipt_prefix, gen__receipt_suffix, gen__receipt_template);
+        }
+    }
+}
