@@ -1,6 +1,6 @@
 # Cost of an authorized payment
 
-The ordinary KOC1 payment takes **8,711 input-script bytes and 178,511 VM script units**. On the same payment shape, our packed Lamport implementation takes **35,842 bytes and 1,804,550 units**. That is a 75.7% reduction in the full input script and a 90.1% reduction in metered work for these fixtures. Both spends include their actual Argent-compiled redeem scripts. The fixture funder creates a valid single-output genesis covenant from a synthetic previous outpoint.
+The ordinary KOC1 payment takes **8,711 input-script bytes and 178,511 VM script units**. The repository’s packed Lamport benchmark uses the same payment shape and takes **35,842 bytes and 1,804,550 units**. That is a 75.7% reduction in the full input script and a 90.1% reduction in metered work for these fixtures. Both spends include their actual Argent-compiled redeem scripts. The fixture funder creates a valid single-output genesis covenant from a synthetic previous outpoint. [Lamport contract](../bench/lamport.ag) · [Rust benchmark](../bench/lamport.rs)
 
 | Metric | KOC1 payment | KOC1 terminal rollover | Packed Lamport payment |
 | --- | ---: | ---: | ---: |

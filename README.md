@@ -14,7 +14,7 @@ Those 64 short chains sign **one** payment. A second chain links **successive ke
 
 ## What fits in a Kaspa transaction
 
-**KOC1** is the original payment vault. It signs a particular outpoint, payee and change. On the same payment as a packed Lamport implementation, its complete input script is **75.7% smaller**, including the compiled verifier.
+**KOC1** is the original payment vault. It signs a particular outpoint, payee and change. For the same payment, its complete input script is **75.7% smaller** than the packed Lamport benchmark included in this repository. Both sizes include the compiled verifier. [Lamport contract](bench/lamport.ag) · [Rust benchmark](bench/lamport.rs)
 
 | Measured in Rusty Kaspa’s VM | KOC1 payment | Packed Lamport payment |
 | --- | ---: | ---: |
