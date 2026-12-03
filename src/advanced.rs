@@ -56,7 +56,7 @@ impl Pay {
             _ => {}
         }
         let mut transcript = Vec::with_capacity(129 + self.destination.len());
-        transcript.extend_from_slice(b"KCO2/pay");
+        transcript.extend_from_slice(b"KOC2/pay");
         transcript.extend_from_slice(&self.covenant_id);
         transcript.extend_from_slice(&self.guard);
         transcript.extend_from_slice(&self.previous);

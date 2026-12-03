@@ -237,7 +237,7 @@ fn one_wallet_witness_authorizes_the_same_payment_before_and_after_a_topup() -> 
 }
 
 #[test]
-fn assembler_accepts_pre_rename_signed_jobs_without_resigning() -> Result<()> {
+fn assembler_rejects_legacy_signed_jobs_even_with_the_current_profile_label() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let wallet = dir.path().join("vault.wallet");
     let file = dir.path().join("signed.json");
@@ -253,11 +253,48 @@ fn assembler_accepts_pre_rename_signed_jobs_without_resigning() -> Result<()> {
             .output()?)
     };
     assert_eq!(signed["profile"], "KOC2");
-    let current = decode(assemble(&signed)?)?;
-    signed["profile"] = "KCO2".into();
-    assert_eq!(decode(assemble(&signed)?)?, current);
+    assert_eq!(signed["message_domain"], "KOC2/msg");
     signed["profile"] = "KOC1".into();
-    assert!(!assemble(&signed)?.status.success());
+    refuses(assemble(&signed)?, "expected a KOC2 wallet signature");
+    signed["profile"] = "KOC2".into();
+    signed["message_domain"] = "KOC1/msg".into();
+    refuses(assemble(&signed)?, "expected a KOC2 wallet signature");
+    signed.as_object_mut().unwrap().remove("message_domain");
+    for old_label in ["KCO2", "KOC2"] {
+        signed["profile"] = old_label.into();
+        refuses(assemble(&signed)?, "eea0298");
+    }
+    Ok(())
+}
+
+#[test]
+fn signer_refuses_both_old_wallet_formats_without_touching_reservations() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let wallet = dir.path().join("legacy.wallet");
+    for magic in [b"KSWLT001", b"KSWLT002"] {
+        // The header alone identifies the earlier hash domains. No journal
+        // contents need to be interpreted before rejecting this format.
+        let old = [magic.as_slice(), b"existing reservation data"].concat();
+        fs::write(&wallet, &old)?;
+        refuses(command("inspect", &wallet).output()?, "eea0298");
+        let output = if magic == b"KSWLT001" {
+            command("sign", &wallet)
+                .args([
+                    &"11".repeat(32),
+                    &"22".repeat(32),
+                    "0",
+                    "200000",
+                    "150000",
+                    "40000",
+                    RECIPIENT,
+                ])
+                .output()?
+        } else {
+            signing_command(&wallet, &"11".repeat(32), "200000", "direct").output()?
+        };
+        refuses(output, "eea0298");
+        assert_eq!(fs::read(&wallet)?, old);
+    }
     Ok(())
 }
 

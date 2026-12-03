@@ -11,7 +11,7 @@ use kaspa_consensus_core::constants::MAX_SOMPI;
 use kaspa_ots_chain::{
     Spend,
     advanced::{Mode, Pay},
-    ots::{Signature, SigningKey, Word, link},
+    ots::{KOC1_MESSAGE_DOMAIN, KOC2_MESSAGE_DOMAIN, Signature, SigningKey, Word, link},
 };
 use serde_json::json;
 
@@ -26,14 +26,14 @@ enum Profile {
 impl Profile {
     fn magic(self) -> &'static [u8; 8] {
         match self {
-            Self::OneTime => b"KSWLT001",
-            Self::Receive => b"KSWLT002",
+            Self::OneTime => b"KOCWLT01",
+            Self::Receive => b"KOCWLT02",
         }
     }
     fn slot_domain(self) -> &'static [u8] {
         match self {
-            Self::OneTime => b"kaspa-chain-wallet/v1/slot",
-            Self::Receive => b"kaspa-chain-wallet/v2/slot",
+            Self::OneTime => b"KOC1/wallet/slot",
+            Self::Receive => b"KOC2/wallet/slot",
         }
     }
 }
@@ -73,7 +73,7 @@ fn record(master: &Word, slot: u32, binding: Option<Word>) -> [u8; RECORD_BYTES]
     out[1..33].copy_from_slice(&binding.unwrap_or(ZERO));
     let tag = keyed(
         master,
-        b"kaspa-chain-wallet/v1/record",
+        b"KOC/wallet/record",
         &[&slot.to_le_bytes(), &out[..33]],
     );
     out[33..].copy_from_slice(&tag);
@@ -83,7 +83,7 @@ fn record(master: &Word, slot: u32, binding: Option<Word>) -> [u8; RECORD_BYTES]
 fn table_tag(profile: Profile, master: &Word, count: u32, table: &[u8]) -> Word {
     keyed(
         master,
-        b"kaspa-chain-wallet/v1/table",
+        b"KOC/wallet/table",
         &[profile.magic(), &count.to_le_bytes(), table],
     )
 }
@@ -155,8 +155,14 @@ impl Wallet {
         let mut magic = [0; 8];
         file.read_exact(&mut magic)?;
         let profile = match &magic {
-            b"KSWLT001" => Profile::OneTime,
-            b"KSWLT002" => Profile::Receive,
+            b"KOCWLT01" => Profile::OneTime,
+            b"KOCWLT02" => Profile::Receive,
+            b"KSWLT001" | b"KSWLT002" => {
+                return Err(
+                    "legacy wallet. Use revision eea0298 with the original journal for this vault"
+                        .into(),
+                );
+            }
             _ => return Err("unrecognized wallet file".into()),
         };
         let mut count_bytes = [0; 4];
@@ -230,7 +236,7 @@ impl Wallet {
     }
 
     fn reserve(&mut self, slot: u32, transcript: &[u8]) -> Result<()> {
-        let desired = keyed(&self.master, b"kaspa-chain-wallet/v1/bind", &[transcript]);
+        let desired = keyed(&self.master, b"KOC/wallet/bind", &[transcript]);
         match self.binding(slot)? {
             Some(bound) if bound != desired => {
                 return Err("slot already bound to a different spend".into());
@@ -304,13 +310,12 @@ impl Wallet {
         };
         let transcript = spend.transcript()?;
         let sig = self.reserve_and_sign(guard, slot, &transcript)?;
-        Ok(
-            json!({"guard": hex::encode(guard), "slot": slot, "previous": hex::encode(previous),
+        Ok(json!({"message_domain": KOC1_MESSAGE_DOMAIN,
+            "guard": hex::encode(guard), "slot": slot, "previous": hex::encode(previous),
             "salt": hex::encode(sig.salt), "proof": hex::encode(sig.proof),
             "spend": { "txid": hex::encode(spend.txid), "index": spend.index,
                 "input_value": spend.input_value, "change": spend.change, "payment": spend.payment,
-                "payment_spk": hex::encode(spend.payment_spk) }}),
-        )
+                "payment_spk": hex::encode(spend.payment_spk) }}))
     }
 
     fn sign_receive_payment(&mut self, args: &[String]) -> Result<serde_json::Value> {
@@ -349,7 +354,7 @@ impl Wallet {
         }
         let sig = self.reserve_and_sign(guard, slot, &transcript)?;
         Ok(json!({
-            "profile": "KOC2", "slot": slot,
+            "profile": "KOC2", "message_domain": KOC2_MESSAGE_DOMAIN, "slot": slot,
             "covenant_id": hex::encode(pay.covenant_id), "guard": hex::encode(guard),
             "previous": hex::encode(previous), "min_receive": pay.min_receive,
             "payment": pay.payment, "allowance": pay.allowance, "mode": args[6],

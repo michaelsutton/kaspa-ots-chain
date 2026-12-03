@@ -74,13 +74,13 @@ actor Vault owns VaultState {
         }
         require(amount > 0);
         require(self.value - next.value - amount == allowance);
-        byte[] intent = byte[](byte[]("KCO2/pay") + id + guard + previous
+        byte[] intent = byte[](byte[]("KOC2/pay") + id + guard + previous
             + (min_receive as byte[8]) + (amount as byte[8]) + (allowance as byte[8])
             + (mode as byte[1]) + destination);
-        byte[32] digest = blake3(byte[](byte[]("KCO2/msg") + salt + intent));
+        byte[32] digest = blake3(byte[](byte[]("KOC2/msg") + salt + intent));
         byte[32] pk = recover_key(digest, proof);
-        if (blake3(byte[](byte[]("KCO1/link") + previous + pk)) != guard) {
-            require(blake3(byte[](byte[]("KCO1/link") + zero + pk)) == guard);
+        if (blake3(byte[](byte[]("KOC1/link") + previous + pk)) != guard) {
+            require(blake3(byte[](byte[]("KOC1/link") + zero + pk)) == guard);
         }
         VaultState updated = { guard: previous, min_receive: min_receive };
         become { next <- Vault(updated), receipts <- Receipt[](payout_states) };

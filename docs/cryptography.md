@@ -6,15 +6,15 @@ A signing key has a 32-byte secret seed and a 32-byte public commitment. The sig
 
 ## Wire algorithm
 
-KOC1 and KOC2 are the public profile names. The first implementation used the ASCII prefixes `KCO1/` and `KCO2/` inside its hashes. Those literal bytes are part of the protocol. Use the strings below exactly as written to reproduce existing keys, signatures and guards.
+Both profiles use the shared `KOC1/` tags for deriving chain starts and salts, committing to the endpoints and linking the keys. Each profile has its own message tag. KOC2 also prefixes its canonical payment intent with `KOC2/pay`.
 
 `H` is ordinary BLAKE3 with a 32-byte output. `K(key, data)` is BLAKE3's keyed mode with a 32-byte key and output. Strings in double quotes are literal ASCII without a trailing zero. Concatenation preserves the order shown. An index occupies exactly one unsigned byte. A counter occupies eight unsigned little-endian bytes. [BLAKE3 reference implementation and specification](https://github.com/BLAKE3-team/BLAKE3)
 
-1. Use a fresh, secret 32-byte seed for each one-time key. The single-key analysis starts with a uniform seed. The wallet derives its slot seeds from a random master under a profile-specific keyed BLAKE3 tag. For chain index `i = 0..63`, compute the start `x[i] = K(seed, "KCO1/start" || u8(i))`. Apply `H` fifteen times to obtain each endpoint. Hash the ordered endpoints together as `pk = H("KCO1/pk" || end[0] || ... || end[63])`.
-2. The contract and signer agree on an unambiguous canonical transaction transcript `T`. The one-time signing primitive accepts these exact bytes. Compute `nonce_key = K(seed, "KCO1/nonce" || T)`. Starting at counter zero, compute `salt = K(nonce_key, "KCO1/trial" || LE64(counter))` and `D = H(message_tag || salt || T)`. The message tag is `"KCO1/msg"` for KOC1 and `"KCO2/msg"` for KOC2. Read each byte of `D` high nibble first, then low nibble. Accept the first salt for which the 64 digits sum to 480.
+1. Use a fresh, secret 32-byte seed for each one-time key. The single-key analysis starts with a uniform seed. The wallet derives its slot seeds from a random master under a profile-specific keyed BLAKE3 tag. For chain index `i = 0..63`, compute the start `x[i] = K(seed, "KOC1/start" || u8(i))`. Apply `H` fifteen times to obtain each endpoint. Hash the ordered endpoints together as `pk = H("KOC1/pk" || end[0] || ... || end[63])`.
+2. The contract and signer agree on an unambiguous canonical transaction transcript `T`. The one-time signing primitive accepts these exact bytes. Compute `nonce_key = K(seed, "KOC1/nonce" || T)`. Starting at counter zero, compute `salt = K(nonce_key, "KOC1/trial" || LE64(counter))` and `D = H(message_tag || salt || T)`. The message tag is `"KOC1/msg"` for KOC1 and `"KOC2/msg"` for KOC2. Read each byte of `D` high nibble first, then low nibble. Accept the first salt for which the 64 digits sum to 480.
 3. For each digit `d[i]`, compute the proof word `H^d[i](x[i])`, where zero applications return the original value. Serialize the 64 proof words in index order. The logical signature is the pair `(salt, packed_proof)`.
 4. The verifier recomputes the digest from the supplied salt and its own transcript. Require the exact proof length of 2,048 bytes and the digit sum of 480. For each index, apply `H` to the supplied proof word `15 - d[i]` times. Hash the resulting endpoints using the public key format above and authenticate the resulting commitment.
-5. For sequential use, compute `guard[i] = H("KCO1/link" || guard[i-1] || pk[i])` from the tail forward, for independent or pseudorandomly derived one-time keys. Consume links in reverse. The authenticated guard checks one predecessor and one recovered public key. The Vault reserves an all-zero committed predecessor for its final rollover key. That key can sign a spend installing a new nonzero head, which the transaction transcript covers. The covenant enforces the successor. This adapts KCC20's borrowed-receive guard. Its published v1 format authenticates a Schnorr key, so its guards and witnesses differ from KOC1. [KCC20 borrowed receive authorization](https://github.com/kaspanet/kccs/blob/main/kcc-0020/borrowed-receive-authorization.md)
+5. For sequential use, compute `guard[i] = H("KOC1/link" || guard[i-1] || pk[i])` from the tail forward, for independent or pseudorandomly derived one-time keys. Consume links in reverse. The authenticated guard checks one predecessor and one recovered public key. The Vault reserves an all-zero committed predecessor for its final rollover key. That key can sign a spend installing a new nonzero head, which the transaction transcript covers. The covenant enforces the successor. This adapts KCC20's borrowed-receive guard. Its published v1 format authenticates a Schnorr key, so its guards and witnesses differ from KOC1. [KCC20 borrowed receive authorization](https://github.com/kaspanet/kccs/blob/main/kcc-0020/borrowed-receive-authorization.md)
 
 ## Reduction to BLAKE3
 
@@ -113,22 +113,24 @@ The local signer locks one file, binds each slot to a transcript commitment, and
 
 Wallet input is caller-supplied. The caller must authenticate the current outpoint, actual UTXO, intended fresh successor and payment terms before reserving a slot. At genesis, initialize only one live authority from a given set of signing keys. Reusing the same public guard in an independently initialized covenant creates competing demands on the same private key. The contract enforces one continuing branch for the UTXO it spends. Additional copies of its guard in independently created lineages are visible to the signer only through its local state and operational controls.
 
-## Portable test vector
+## Portable test vectors
 
-The Rust module test matches a separate Python construction using the portable BLAKE3 C implementation. The public seed below is solely a test fixture. Text uses unquoted ASCII. The proof checksum covers its 2,048 raw bytes.
+The checked-in JSON contains both public fixture seeds, payment transcripts and full 2,080-byte signatures in hex (`salt || proof`). The Rust tests compare the transcript and signature byte for byte for each profile. The checksums below cover the 2,048 raw proof bytes. Reproduce the JSON with `python tools/signature_vectors.py` and the Python `blake3` package. The vectors were cross-checked with the portable BLAKE3 C implementation. [Full JSON vectors](../tests/vectors/signatures.json) · [Vector generator](../tools/signature_vectors.py) · [Rust tests](../src/ots.rs)
 
-| Field | Value |
-| --- | --- |
-| Seed | ascending bytes 00 through 1f |
-| Transcript | `Kaspa KCO1 vector 1` |
-| Predecessor | byte a5 repeated 32 times |
-| Public key | `e2a96d8d72d1f7846c7a04c2dfaba76b847895986cc64c65ca745a854b09ee6c` |
-| Guard | `386fb3b96319145ae2288a1e21b666e33fe3f99f40539303161a47a24008b383` |
-| First valid counter | 275 (zero-based) |
-| Salt | `4de2741c8b1891d4eae2f9e9a4a8d4c47f9d7fabe3aa2e4b6b20caf8525b8b86` |
-| Message digest | `7bfbf18446dd8e98b49171aea75ae0f351152ebf84753a47e967d2661b82c30a` |
-| BLAKE3(proof) | `f514107f4525038d41a846d7632f685e2ca7f2c163f4acf8adc4337ca0ee79a3` |
-| SHA256(proof) | `d70fb5e29c1d758c21ebf554b982b03a55f82926af05dfeb50713a58c66e5abe` |
+| Field | KOC1 | KOC2 |
+| --- | --- | --- |
+| Seed | ascending bytes `00` through `1f` | ascending bytes `20` through `3f` |
+| Transcript | ASCII `Kaspa KOC1 vector 1` | Credit intent described below |
+| Predecessor | byte `a5` repeated 32 times | byte `a5` repeated 32 times |
+| Public key | `ecfa25c16d5f008adbe947d38d1e0f0d97c3ad30bfd7719f1de36e0c080864ab` | `087fa7410b0025d759f63ededbf32cbba074369cf7855d6e96913e4b18b7bfd8` |
+| Guard | `1c0097d50246f25b8464343d7726150830c513ff4665be57ac9cb94ea460504a` | `da2472fe96f4139dbdb0ece30e3f3f4c6bf0886f3074bad578eb12e53e4e028e` |
+| First valid counter (zero-based) | 31 | 193 |
+| Salt | `02daa4d3191d3c64593df7ea7fa27d67d61b752f14040283c6bba780a0b6510f` | `5c10c14ccaea094a41319f627680413625577b9596472405779b108a114cb817` |
+| Message digest | `74f7224c4cad1145b36d6cab1baf34c8894e5c474fb0fb711fd64131f462e4eb` | `3ec07941277e0fb44fec7c19d4855af3475292088e7ba7b668ae49ae44578469` |
+| BLAKE3(proof) | `50809febab0f6916a887a3f270f297e4481490ba5f2b9d1a1e494986e5264c4b` | `ee8722a78ebd5400fcfccdc6256c0d848d769990637ee7e8eb3d562a7a5c1a9f` |
+| SHA256(proof) | `3913c3fe0a2e6b621faf43724d21ff51f3b009fd74c8e28b5abf75ea5456b636` | `9df29affefda5e36fdf118dad1a042196822e002a8ebef7d33adcea72443565f` |
+
+The KOC2 vector signs a `KOC2/pay` intent under the KOC2 guard in the table. The sender and recipient covenant IDs are 32 copies of `11` and `22` respectively (hex). The receive minimum is 100,000,000 sompi, the payment is 300,000,000 sompi, the allowance is 50,000 sompi and the mode byte is 2 (Credit). [Intent encoding](receive-vault.md#what-alice-signs)
 
 ## Context
 

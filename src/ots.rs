@@ -6,6 +6,8 @@ pub type Word = [u8; 32];
 pub const CHAINS: usize = 64;
 pub const TARGET_SUM: u16 = 480;
 pub const PROOF_BYTES: usize = CHAINS * 32;
+pub const KOC1_MESSAGE_DOMAIN: &str = "KOC1/msg";
+pub const KOC2_MESSAGE_DOMAIN: &str = "KOC2/msg";
 const CHAIN_END: u8 = 15;
 
 /// A single-use signing handle. Reconstructing it from a reused seed bypasses
@@ -55,7 +57,7 @@ fn valid_sum(digits: &[u8; CHAINS]) -> bool {
 
 fn endpoint_hasher() -> blake3::Hasher {
     let mut hasher = blake3::Hasher::new();
-    hasher.update(b"KCO1/pk");
+    hasher.update(b"KOC1/pk");
     hasher
 }
 
@@ -66,7 +68,7 @@ impl SigningKey {
     }
 
     fn start(&self, index: u8) -> Word {
-        keyed_hash(&self.seed, &[b"KCO1/start", &[index]])
+        keyed_hash(&self.seed, &[b"KOC1/start", &[index]])
     }
 
     pub fn public_key(&self) -> Word {
@@ -79,18 +81,18 @@ impl SigningKey {
 
     /// Consume this key and sign one canonical transaction transcript.
     pub fn sign(self, transcript: &[u8]) -> Signature {
-        self.sign_in_domain(b"KCO1/msg", transcript)
+        self.sign_in_domain(KOC1_MESSAGE_DOMAIN.as_bytes(), transcript)
     }
 
     /// Sign a KOC2 vault intent. Dedicate the seed to exactly one profile.
     pub fn sign_v2(self, transcript: &[u8]) -> Signature {
-        self.sign_in_domain(b"KCO2/msg", transcript)
+        self.sign_in_domain(KOC2_MESSAGE_DOMAIN.as_bytes(), transcript)
     }
 
     fn sign_in_domain(self, domain: &[u8], transcript: &[u8]) -> Signature {
-        let nonce_key = keyed_hash(&self.seed, &[b"KCO1/nonce", transcript]);
+        let nonce_key = keyed_hash(&self.seed, &[b"KOC1/nonce", transcript]);
         for attempt in 0..=u64::MAX {
-            let salt = keyed_hash(&nonce_key, &[b"KCO1/trial", &attempt.to_le_bytes()]);
+            let salt = keyed_hash(&nonce_key, &[b"KOC1/trial", &attempt.to_le_bytes()]);
             let digits = challenge(domain, &salt, transcript);
             if valid_sum(&digits) {
                 let mut proof = Vec::with_capacity(PROOF_BYTES);
@@ -107,18 +109,18 @@ impl SigningKey {
 /// Authenticate this one-time public key and its predecessor guard together.
 pub fn link(previous: Word, pk: Word) -> Word {
     let mut hasher = blake3::Hasher::new();
-    hasher.update(b"KCO1/link");
+    hasher.update(b"KOC1/link");
     hasher.update(&previous);
     hasher.update(&pk);
     *hasher.finalize().as_bytes()
 }
 
 pub fn verify(pk: Word, transcript: &[u8], sig: &Signature) -> bool {
-    verify_in_domain(b"KCO1/msg", pk, transcript, sig)
+    verify_in_domain(KOC1_MESSAGE_DOMAIN.as_bytes(), pk, transcript, sig)
 }
 
 pub fn verify_v2(pk: Word, transcript: &[u8], sig: &Signature) -> bool {
-    verify_in_domain(b"KCO2/msg", pk, transcript, sig)
+    verify_in_domain(KOC2_MESSAGE_DOMAIN.as_bytes(), pk, transcript, sig)
 }
 
 fn verify_in_domain(domain: &[u8], pk: Word, transcript: &[u8], sig: &Signature) -> bool {
@@ -144,31 +146,73 @@ mod tests {
     fn from_test_vector() -> (Word, &'static [u8], Signature) {
         let seed = std::array::from_fn(|i| i as u8);
         let key = SigningKey::from_seed(seed);
-        let transcript = b"Kaspa KCO1 vector 1";
+        let transcript = b"Kaspa KOC1 vector 1";
         (key.public_key(), transcript, key.sign(transcript))
+    }
+
+    fn assert_matches_vector(
+        profile: &str,
+        pk: Word,
+        previous: Word,
+        transcript: &[u8],
+        sig: &Signature,
+    ) {
+        let vectors: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../tests/vectors/signatures.json")).unwrap();
+        let expected = vectors.iter().find(|v| v["profile"] == profile).unwrap();
+        let seed = hex::decode(expected["seed"].as_str().unwrap()).unwrap();
+        let seed: Word = seed.try_into().unwrap();
+        assert_eq!(SigningKey::from_seed(seed).public_key(), pk);
+        assert_eq!(expected["public_key"], hex::encode(pk));
+        assert_eq!(expected["predecessor"], hex::encode(previous));
+        assert_eq!(expected["guard"], hex::encode(link(previous, pk)));
+        assert_eq!(expected["transcript"], hex::encode(transcript));
+        assert_eq!(expected["salt"], hex::encode(sig.salt));
+        assert_eq!(
+            expected["blake3_proof"],
+            blake3::hash(&sig.proof).to_string()
+        );
+        assert_eq!(sig.proof.len(), PROOF_BYTES);
+        let bytes = [sig.salt.as_slice(), &sig.proof].concat();
+        assert_eq!(expected["signature"], hex::encode(bytes));
+        let message_digest = blake3::Hasher::new()
+            .update(profile.as_bytes())
+            .update(b"/msg")
+            .update(&sig.salt)
+            .update(transcript)
+            .finalize();
+        assert_eq!(expected["message_digest"], message_digest.to_string());
     }
 
     #[test]
     fn matches_independent_portable_blake3_vector() {
         let (pk, transcript, sig) = from_test_vector();
-        assert_eq!(
-            blake3::Hash::from(pk).to_string(),
-            "e2a96d8d72d1f7846c7a04c2dfaba76b847895986cc64c65ca745a854b09ee6c"
-        );
-        assert_eq!(
-            blake3::Hash::from(link([0xa5; 32], pk)).to_string(),
-            "386fb3b96319145ae2288a1e21b666e33fe3f99f40539303161a47a24008b383"
-        );
-        assert_eq!(
-            blake3::Hash::from(sig.salt).to_string(),
-            "4de2741c8b1891d4eae2f9e9a4a8d4c47f9d7fabe3aa2e4b6b20caf8525b8b86"
-        );
-        assert_eq!(
-            blake3::hash(&sig.proof).to_string(),
-            "f514107f4525038d41a846d7632f685e2ca7f2c163f4acf8adc4337ca0ee79a3"
-        );
-        assert_eq!(sig.proof.len(), PROOF_BYTES);
+        assert_matches_vector("KOC1", pk, [0xa5; 32], transcript, &sig);
         assert!(verify(pk, transcript, &sig));
+        assert!(!verify_v2(pk, transcript, &sig));
+    }
+
+    #[test]
+    fn receive_vault_credit_matches_independent_portable_blake3_vector() {
+        use crate::advanced::{Mode, Pay};
+        let key = SigningKey::from_seed(std::array::from_fn(|i| 0x20 + i as u8));
+        let pk = key.public_key();
+        let previous = [0xa5; 32];
+        let pay = Pay {
+            covenant_id: [0x11; 32],
+            guard: link(previous, pk),
+            previous,
+            min_receive: 100_000_000,
+            payment: 300_000_000,
+            allowance: 50_000,
+            mode: Mode::Credit,
+            destination: vec![0x22; 32],
+        };
+        let transcript = pay.transcript().unwrap();
+        let sig = key.sign_v2(&transcript);
+        assert_matches_vector("KOC2", pk, previous, &transcript, &sig);
+        assert!(verify_v2(pk, &transcript, &sig));
+        assert!(!verify(pk, &transcript, &sig));
     }
 
     #[test]
@@ -197,7 +241,7 @@ mod tests {
         let pk = key.public_key();
         let salt = [0; 32];
         let transcript = b"off-sum test";
-        let digits = challenge(b"KCO1/msg", &salt, transcript);
+        let digits = challenge(b"KOC1/msg", &salt, transcript);
         assert!(!valid_sum(&digits));
         let mut proof = Vec::new();
         for (i, digit) in digits.into_iter().enumerate() {

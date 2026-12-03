@@ -6,7 +6,7 @@
 
 ## How a one-time key becomes a reusable vault
 
-The verifier is written in Argent, compiled to SilverScript and uses ordinary BLAKE3. A signing key starts with 64 secret values. Hash each value forward 15 times, then hash the 64 endpoints together to get one 32-byte public key. To sign, the owner varies a salt until the payment digest has 64 hexadecimal digits that sum to 480. Each digit selects how far along its chain to reveal a value.
+The verifier is written in Argent, compiled to Silverscript and uses ordinary BLAKE3. A signing key starts with 64 secret values. Hash each value forward 15 times, then hash the 64 endpoints together to get one 32-byte public key. To sign, the owner varies a salt until the payment digest has 64 hexadecimal digits that sum to 480. Each digit selects how far along its chain to reveal a value.
 
 The verifier checks the sum and hashes the revealed values forward to recover the endpoints. Why fix the sum? Once you have seen a signature, you can advance any revealed value by hashing it. But if you increase one digit of a valid digest, **another digit must decrease** to keep the total at 480. That is the step a forger cannot take just by hashing forward.
 
@@ -20,7 +20,7 @@ Those 64 short chains sign **one** payment. A second chain links **successive ke
 | --- | ---: | ---: |
 | Cryptographic witness including the next guard | 2,112 B | 16,416 B |
 | Complete input script | 8,711 B | 35,842 B |
-| Executed VM units | 178,624 | 1,804,520 |
+| Executed VM units | 178,511 | 1,804,550 |
 
 The 2,080-byte signature consists of 64 chain values and a 32-byte salt. The next guard adds 32 bytes. The complete-input measurements include the actual Argent-compiled scripts. The Lamport baseline sends only the opposite public hash for each secret it reveals. [Reproduce the comparison](docs/measurements.md) · [Why base 16](docs/profiles.md)
 
@@ -55,14 +55,14 @@ cargo run --locked --bin receive-vault -- --inbox-demo  # Pay an address, rotate
 cargo test --locked
 ```
 
-The demos use public fixture keys. The compiler writes artifacts and generated SilverScript under `build/`. A cached workspace can use `--offline --target-dir ../argent-lang/argent/target` as Cargo options.
+The demos use public fixture keys. The compiler writes artifacts and generated Silverscript under `build/`. A cached workspace can use `--offline --target-dir ../argent-lang/argent/target` as Cargo options.
 
 ## Read the implementation
 
 | Question | Source |
 | --- | --- |
-| What does the signature verifier actually check? | [Argent verifier](contracts/ots.ag) · [Rust signer](src/ots.rs) · [Cryptography, literature and migration context](docs/cryptography.md) |
+| What does the signature verifier actually check? | [Argent verifier](contracts/ots.ag) · [Rust signer](src/ots.rs) · [Public keys and full test signatures](tests/vectors/signatures.json) · [Cryptography and literature](docs/cryptography.md) |
 | What exactly does a payment authorize? | [KOC1 signed bytes](docs/spend.md) · [KOC1 contract](contracts/chain_vault.ag) · [KOC2 contract](contracts/receive_vault.ag) |
 | What keeps the wallet from signing twice? | [One-time key journal and recovery limits](docs/wallet.md) · [Signing across a borrowed receive](docs/receive-wallet.md) |
 | How can a wallet send KAS to the vault? | [Ordinary deposit address](docs/deposit-inbox.md) · [Inbox contract](contracts/deposit_inbox.ag) · [Direct deposit API](docs/donor.md) |
-| What does the compiler emit? | [KOC1 SilverScript](contracts/generated/Vault.sil) · [KOC2 SilverScript](contracts/generated/receive/Vault.sil) · [Inbox SilverScript](contracts/generated/deposit/Inbox.sil) · [Potential savings from raw opcodes](docs/measurements.md#what-raw-opcodes-could-save) |
+| What does the compiler emit? | [KOC1 Silverscript](contracts/generated/Vault.sil) · [KOC2 Silverscript](contracts/generated/receive/Vault.sil) · [Inbox Silverscript](contracts/generated/deposit/Inbox.sil) · [Potential savings from raw opcodes](docs/measurements.md#what-raw-opcodes-could-save) |

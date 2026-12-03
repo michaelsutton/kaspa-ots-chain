@@ -37,6 +37,7 @@ fn wallet_signature_assembles_offline_and_detects_a_modified_proof() -> Result<(
         recipient,
     ]))?;
     assert_eq!(signed["spend"]["index"].as_u64(), Some(u32::MAX.into()));
+    assert_eq!(signed["message_domain"], "KOC1/msg");
     fs::write(&signed_path, serde_json::to_vec(&signed)?)?;
     let invocation = || {
         let mut cmd = Command::new(assemble_exe);
@@ -61,6 +62,14 @@ fn wallet_signature_assembles_offline_and_detects_a_modified_proof() -> Result<(
     );
     assert!(assembled["script_units"].as_u64().ok_or("missing meter")? > 0);
     assert_eq!(assembled["fee_sompi"], 50_000_000);
+
+    let mut legacy = signed.clone();
+    legacy.as_object_mut().unwrap().remove("message_domain");
+    fs::write(&signed_path, serde_json::to_vec(&legacy)?)?;
+    let rejected = invocation().output()?;
+    assert!(!rejected.status.success());
+    assert!(rejected.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("eea0298"));
 
     let mut proof = hex::decode(signed["proof"].as_str().ok_or("missing proof")?)?;
     proof[32] ^= 1;

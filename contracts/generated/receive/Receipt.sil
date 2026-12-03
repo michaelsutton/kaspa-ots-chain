@@ -52,7 +52,7 @@ contract Receipt(byte[32] init_destination_hash) {
         gen__glob_sum = gen__glob_sum + nibble_sum(byte[7](gen__glob_digest.slice(21, 28)));
         gen__glob_sum = gen__glob_sum + nibble_sum(byte[7](byte[](gen__glob_digest.slice(28, 32) + byte[3](0x000000))));
         require(gen__glob_sum == 480);
-        byte[] gen__glob_ends = byte[]("KCO1/pk");
+        byte[] gen__glob_ends = byte[]("KOC1/pk");
         for (gen__glob_group, 0, 4, 4) {
             byte[] gen__glob_group_ends = byte[]("");
             byte[] gen__glob_digits = gen__glob_digest.slice(8 * gen__glob_group, 8 * gen__glob_group + 8);

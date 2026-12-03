@@ -6,13 +6,14 @@ use kaspa_consensus_core::{
 };
 use kaspa_ots_chain::{
     Spend,
-    ots::{Signature, Word},
+    ots::{KOC1_MESSAGE_DOMAIN, Signature, Word},
 };
 use serde::Deserialize;
 use std::{fs, path::Path};
 
 #[derive(Deserialize)]
 struct SignedPayment {
+    message_domain: Option<String>,
     guard: String,
     previous: String,
     salt: String,
@@ -42,6 +43,15 @@ pub(super) fn assemble(path: &Path, covenant_id: &str) -> Result<()> {
     let bytes = fs::read(path)?;
     let signed: SignedPayment =
         serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))?;
+    match signed.message_domain.as_deref() {
+        Some(KOC1_MESSAGE_DOMAIN) => {}
+        None => {
+            return Err(
+                "missing message_domain. Use revision eea0298 for a legacy signed payment".into(),
+            );
+        }
+        Some(_) => return Err("expected a KOC1/msg signed payment".into()),
+    }
     let fields = signed.spend;
     let spend = Spend {
         txid: word(&fields.txid)?,

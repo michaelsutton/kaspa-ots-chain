@@ -65,11 +65,11 @@ A Receipt is a claimable intermediate UTXO. Its covenant fixes the ordinary outp
 ## What Alice signs
 
 ```text
-"KCO2/pay" || sender ID || current guard || successor guard
+"KOC2/pay" || sender ID || current guard || successor guard
            || minimum LE8 || payment LE8 || allowance LE8
            || mode U8 || destination
 
-digest = BLAKE3("KCO2/msg" || salt32 || above)
+digest = BLAKE3("KOC2/msg" || salt32 || above)
 ```
 
 Each ID and guard is 32 bytes. Modes Direct, Receipt and Credit use bytes 0, 1 and 2. Direct and Receipt sign the two-byte big-endian script version followed by the complete script bytes. Credit signs exactly the 32-byte ID. The signer grinds a salt until the 64 hexadecimal digits sum to 480. The same fixed-sum verifier and ordinary BLAKE3 chain links serve both protocol versions. The wallet uses a separate KOC2 seed derivation and message domain. [Cryptographic construction](cryptography.md) · [Signer and journal](receive-wallet.md)
@@ -86,6 +86,10 @@ From that genesis, Receive produces one Vault. Pay produces one Vault and option
 
 The threshold stays fixed for this profile, and each pay leaves a positive balance in the continuing Vault. A terminal signing slot can install a fresh chain head. Wallets must keep each signing key exclusive to one epoch, keep the journal durable, and never reinstall an old head. A threshold puts a real KAS cost on outpoint churn. Multiple donors can still race for one receiver and must rediscover its successor if they lose. A common recipient serializes these spends even when many independent vaults can transact in parallel.
 
+### Vaults from the earlier prototype
+
+Revision `eea0298` used different BLAKE3 domain tags. A funded vault from that revision commits to its original redeem script. Use that revision and its up-to-date signing journal for outgoing payments, and its sweeper for deposits pending at its Inbox. A fresh vault gets its own signing journal, covenant ID and deposit address. [Signing journal and recovery](wallet.md)
+
 ## What fits in a block
 
 For the demo's 1 KAS receive minimum, the compiled Vault is **7,073 bytes**, up **487 bytes (7.4%)** from KOC1's 6,586. Its separate Receipt is 135 bytes. Both sizes are instantiated scripts. The receive branch skips the 480 signature-chain hashes, but every P2SH spend still carries the Vault's entire redeem script. A bilateral credit carries one copy for each vault.
@@ -99,7 +103,7 @@ For the demo's 1 KAS receive minimum, the compiled Vault is **7,073 bytes**, up 
 | Two vaults batch a Receipt and a Direct payment, separate sponsor | 19,268 | 25,698 | 77,072 | 5,862 | 12 |
 | Receipt delivers its full value, separate sponsor | 514 | 2,234 | 2,056 | 0 | 223 |
 
-The first row takes 14,581 VM units on the receiving vault and 100,001 on the ordinary donor input. The bilateral credit takes 183,045 on the paying Vault, 14,590 on the receiving Vault and 100,001 on the sponsor. Changing fixture states and amounts can change script sizes, executed units and storage mass. All rows use native v1 transactions.
+The first row takes 14,581 VM units on the receiving vault and 100,001 on the ordinary donor input. The bilateral credit takes 183,197 on the paying Vault, 14,590 on the receiving Vault and 100,001 on the sponsor. Changing fixture states and amounts can change script sizes, executed units and storage mass. All rows use native v1 transactions.
 
 Capacity is the smallest integer quotient across the pinned network's compute, transient and storage limits (500,000, 1,000,000 and 500,000 respectively). A zero-mass dimension places no limit on that row. Coinbase contributes zero to these dimensions. The figures assume a block otherwise empty of ordinary transactions and independent live input sets. At 10 blocks/s the mass-only capacities for direct self-paid payments and sponsored bilateral credits correspond to 260 and 140 transactions/s respectively. Payments contending for one recipient's outpoint do not have that parallelism. [Reproduce the mass calculation](../src/bin/receive-vault.rs)
 

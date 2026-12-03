@@ -4,7 +4,7 @@ A borrowed receive replaces the outpoint while preserving the vault’s guard an
 
 ## An offline payment in PowerShell
 
-Use a new private file for each wallet. `init-v2` creates a KOC2 guard chain. KOC1 and KOC2 use separate file formats and slot-key derivation domains. The V1 `init` and `sign` commands accept existing KOC1 wallets. The receive wallet writes `KOC2` in its JSON `profile` field. The assembler also accepts `KCO2` in previously recorded jobs. Either label assembles the same signed payment.
+Use a new private file for each wallet. `init-v2` creates a KOC2 guard chain. KOC1 and KOC2 have distinct wallet headers and slot-key derivation domains. A signed receive-vault job carries `profile: "KOC2"` and `message_domain: "KOC2/msg"`. Earlier releases wrote jobs without that domain field, including some already labeled `KOC2`. Use revision `eea0298` to assemble those jobs with their original scripts. [Wallet and signature compatibility](wallet.md#wallet-and-signature-compatibility)
 
 ```powershell
 $sender = cargo run --quiet --bin chain-wallet -- init-v2 sender.wallet 2 | ConvertFrom-Json

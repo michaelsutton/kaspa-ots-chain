@@ -54,7 +54,7 @@ def recovering(radix, target):
     lines = [
         "fn recover_key(byte[32] digest, byte[] proof) -> byte[32] {",
         f"    require(proof.length == {32 * 32 * digits_per_byte});",
-        '    byte[] ends = byte[]("KCO1/pk");',
+        '    byte[] ends = byte[]("KOC1/pk");',
         "    int sum = 0;",
         "    for (i, 0, 32, 32) {",
         "        int octet = unsigned(digest[i]);",
@@ -83,7 +83,7 @@ def unaligned_recovery(bits, target):
     lines = [
         "fn recover_key(byte[32] digest, byte[] proof) -> byte[32] {",
         f"    require(proof.length == {32 * total_lanes});",
-        '    byte[] ends = byte[]("KCO1/pk");',
+        '    byte[] ends = byte[]("KOC1/pk");',
         "    int sum = 0;",
         f"    for (i, 0, {groups}, {groups}) {{",
     ]

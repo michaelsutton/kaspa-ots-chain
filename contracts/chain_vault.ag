@@ -27,13 +27,13 @@ actor Vault owns VaultState {
             + (tx.inputs[0].outpointIndex as byte[8]) + (self.value as byte[8])
             + previous + (tx.outputs[0].value as byte[8])
             + (tx.outputs[1].value as byte[8]) + tx.outputs[1].scriptPubKey);
-        byte[32] digest = blake3(byte[](byte[]("KCO1/msg") + salt + transcript));
+        byte[32] digest = blake3(byte[](byte[]("KOC1/msg") + salt + transcript));
         byte[32] pk = recover_key(digest, proof);
-        byte[32] ordinary = blake3(byte[](byte[]("KCO1/link") + previous + pk));
+        byte[32] ordinary = blake3(byte[](byte[]("KOC1/link") + previous + pk));
         if (ordinary != guard) {
             // A key explicitly committed with a zero predecessor can install a
             // fresh nonzero chain head. The signature covers that exact head.
-            require(blake3(byte[](byte[]("KCO1/link") + zero + pk)) == guard);
+            require(blake3(byte[](byte[]("KOC1/link") + zero + pk)) == guard);
         }
 
         VaultState updated = { guard: previous };

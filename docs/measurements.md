@@ -1,6 +1,6 @@
 # Cost of an authorized payment
 
-The ordinary KOC1 payment takes **8,711 input-script bytes and 178,624 VM script units**. On the same payment shape, our packed Lamport implementation takes **35,842 bytes and 1,804,520 units**. That is a 75.7% reduction in the full input script and a 90.1% reduction in metered work for these fixtures. Both spends include their actual Argent-compiled redeem scripts. The fixture funder creates a valid single-output genesis covenant from a synthetic previous outpoint.
+The ordinary KOC1 payment takes **8,711 input-script bytes and 178,511 VM script units**. On the same payment shape, our packed Lamport implementation takes **35,842 bytes and 1,804,550 units**. That is a 75.7% reduction in the full input script and a 90.1% reduction in metered work for these fixtures. Both spends include their actual Argent-compiled redeem scripts. The fixture funder creates a valid single-output genesis covenant from a synthetic previous outpoint.
 
 | Metric | KOC1 payment | KOC1 terminal rollover | Packed Lamport payment |
 | --- | ---: | ---: | ---: |
@@ -9,7 +9,7 @@ The ordinary KOC1 payment takes **8,711 input-script bytes and 178,624 VM script
 | Compiled redeem script | 6,586 B | 6,586 B | 19,414 B |
 | Full input signature script | 8,711 B | 8,711 B | 35,842 B |
 | Consensus transaction size estimate | 8,998 B | 8,998 B | 36,129 B |
-| Executed VM script units | 178,624 | 178,671 | 1,804,520 |
+| Executed VM script units | 178,511 | 178,873 | 1,804,550 |
 | Declared input compute budget | 17 | 17 | 180 |
 | Compute mass | 11,428 | 11,428 | 54,859 |
 | Transient mass | 35,992 | 35,992 | 144,516 |
@@ -32,7 +32,7 @@ The first input holds 200 KAS. Each payment sends 10 KAS, sets a fixture fee of 
 
 In the ordinary KOC1 input, 2,112 bytes are cryptographic fields, 6,586 are the redeem script, and 13 are entry selection and push framing. Hand assembly could target the cost of stack manipulation, branching, repeated slicing and argument handling. It would carry the same 2,112 bytes if it retained this protocol. The 480 executed native chain hashes would also remain.
 
-A generous upper bound illustrates the room available. In a single, loop-free straight-line script using one native instruction per chain hash, the execution of 480 hashes already requires at least 480 instruction bytes. Even a fictitious verifier that spent zero bytes on every other operation could therefore save **at most 6,106 redeem-script bytes** from this implementation. Real verification must also parse the witness, check the digest and sums, authenticate the vault and enforce its outputs. This bound is deliberately loose. An expected percentage or fee saving for hand assembly would require an implementation and a measurement. All delivered contracts and benchmark variants use Argent and SilverScript.
+A generous upper bound illustrates the room available. In a single, loop-free straight-line script using one native instruction per chain hash, the execution of 480 hashes already requires at least 480 instruction bytes. Even a fictitious verifier that spent zero bytes on every other operation could therefore save **at most 6,106 redeem-script bytes** from this implementation. Real verification must also parse the witness, check the digest and sums, authenticate the vault and enforce its outputs. This bound is deliberately loose. An expected percentage or fee saving for hand assembly would require an implementation and a measurement. All delivered contracts and benchmark variants use Argent and Silverscript.
 
 ## Reproduce
 
@@ -41,6 +41,6 @@ cargo run --locked
 cargo run --locked -- --lamport
 ```
 
-Measured with Rust 1.97.1, Argent commit `427df7f24b9f9a00dc7796f99930e2ee95c0c44b`, SilverScript 1.0.2, `kaspa-txscript` 2.2.0 and `kaspa-consensus-core` 2.1.0. Cargo.lock pins the published Rust packages. Local sibling SilverScript `5bad0f6` and Rusty Kaspa `68cf8a5` supplied additional implementation context. The executable links the versions in Cargo.lock.
+Measured with Rust 1.97.1, Argent commit `427df7f24b9f9a00dc7796f99930e2ee95c0c44b`, Silverscript 1.0.2, `kaspa-txscript` 2.2.0 and `kaspa-consensus-core` 2.1.0. Cargo.lock pins the published Rust packages. Local sibling Silverscript `5bad0f6` and Rusty Kaspa `68cf8a5` supplied additional implementation context. The executable links the versions in Cargo.lock.
 
 The test suite exercises payment and rollover, independently verified OTS vectors, rejection of changes to the spend, serialized one-use reservations, and an OS-random wallet signing and assembling its transaction. The measurements exercise the real script engine with the declared per-input budget. Full-node submission, propagation, block inclusion and cryptographic audit are outside these results.

@@ -1,6 +1,6 @@
 # Choosing the radix on Kaspa
 
-Base 16 had the smallest combined script and cryptographic witness in a sweep of seven generated radices. The shipped Argent contract specializes base 16 further, bringing the combined footprint to **8,698 bytes**. Base 256 cuts the witness words in half relative to base 16, but each digit can require 255 hash steps. SilverScript's statically unrolled verification code makes those long chains expensive even before executing a spend.
+Base 16 had the smallest combined script and cryptographic witness in a sweep of seven generated radices. The shipped Argent contract specializes base 16 further, bringing the combined footprint to **8,698 bytes**. Base 256 cuts the witness words in half relative to base 16, but each digit can require 255 hash steps. Silverscript's statically unrolled verification code makes those long chains expensive even before executing a spend.
 
 ## Reproduce
 

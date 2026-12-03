@@ -2,6 +2,7 @@
 
 use super::*;
 use kaspa_consensus_core::constants::MAX_SOMPI;
+use kaspa_ots_chain::ots::KOC2_MESSAGE_DOMAIN;
 use serde::Deserialize;
 
 pub(super) const USAGE: &str = "receive-vault [--inbox-demo [--request-out FILE] | --assemble SIGNED_JSON TXID INDEX CURRENT_VALUE [RECEIVER_TXID RECEIVER_INDEX RECEIVER_VALUE RECEIVER_GUARD RECEIVER_MIN_RECEIVE]]";
@@ -9,6 +10,7 @@ pub(super) const USAGE: &str = "receive-vault [--inbox-demo [--request-out FILE]
 #[derive(Deserialize)]
 struct WalletSignature {
     profile: String,
+    message_domain: Option<String>,
     covenant_id: String,
     guard: String,
     previous: String,
@@ -29,9 +31,16 @@ fn word(s: &str) -> Result<Word> {
 
 impl WalletSignature {
     fn intent(self) -> Result<Intent> {
-        // Older wallets exported the same signature under the original profile label.
-        if !matches!(self.profile.as_str(), "KOC2" | "KCO2") {
-            return Err("expected a KOC2 wallet signature".into());
+        // Some legacy jobs already used the current display name.
+        match self.message_domain.as_deref() {
+            Some(KOC2_MESSAGE_DOMAIN) if self.profile == "KOC2" => {}
+            None => {
+                return Err(
+                    "missing message_domain. Use revision eea0298 for a legacy signed payment"
+                        .into(),
+                );
+            }
+            _ => return Err("expected a KOC2 wallet signature in the KOC2/msg domain".into()),
         }
         let fields = Pay {
             covenant_id: word(&self.covenant_id)?,

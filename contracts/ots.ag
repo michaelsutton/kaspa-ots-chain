@@ -1,6 +1,6 @@
 // Exactly 15 - digit rounds: each zero bit in the low nibble contributes
 // its place value. Keeping the hashes in groups of at most four limits the
-// size of the code emitted by the current SilverScript compiler.
+// size of the code emitted by the current Silverscript compiler.
 fn endpoint(byte[32] node, int digit) -> byte[32] {
     byte[32] x = node;
     if (digit % 2 == 0) {
@@ -42,7 +42,7 @@ fn recover_key(byte[32] digest, byte[] proof) -> byte[32] {
 
     // Assemble groups of sixteen endpoints to avoid copying the entire
     // growing buffer for each pair. The public key is one flat hash.
-    byte[] ends = byte[]("KCO1/pk");
+    byte[] ends = byte[]("KOC1/pk");
     for (group, 0, 4, 4) {
         byte[] group_ends = byte[]("");
         byte[] digits = digest.slice(8 * group, 8 * group + 8);

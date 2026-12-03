@@ -2,6 +2,12 @@
 
 `chain-wallet` generates a private chain, prints its public head, and signs the vault’s fixed two-output payment. All amounts are integer sompi. The signer works offline. The caller supplies and independently verifies the actual outpoint, value, payee script, fee and live guard.
 
+## Wallet and signature compatibility
+
+The KOC hash domains change the derived public keys, guards, signatures and vault redeem scripts. Create a fresh wallet and a new vault for this version. The journal starts with `KOCWLT01` for the payment vault or `KOCWLT02` for the receive vault. Signed JSON identifies its digest with `message_domain` set to `KOC1/msg` or `KOC2/msg`.
+
+Use revision `eea0298` with the original journal and existing signed jobs for vaults created under the earlier hash domains. Its journal headers are `KSWLT001` and `KSWLT002`, and its jobs omit `message_domain`. The current signer rejects those journals before accessing reservations. The existing vault stays bound to its original redeem script even if its owner rotates the key. Preserve its one-use history when retrying an outstanding payment.
+
 ## Run a two-key chain
 
 From the repo, these PowerShell commands use synthetic payment data. The sample payee is a v0 P2SH script with a placeholder script hash. It is suitable only for illustrating the encoding. Store wallet files in a private directory outside version control. Use new filenames for each run.

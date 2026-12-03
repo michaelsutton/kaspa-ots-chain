@@ -56,7 +56,7 @@ fn contract_path() -> PathBuf {
 }
 
 fn build_contract(source: &Path) -> Result<Artifact> {
-    // Compiling writes the inspectable SilverScript source and portable artifact.
+    // Compiling writes the inspectable Silverscript source and portable artifact.
     let build = Path::new(env!("CARGO_MANIFEST_DIR")).join("build");
     let out = if source.canonicalize()? == contract_path().canonicalize()? {
         build.join("vault")
@@ -473,7 +473,7 @@ mod tests {
                 let salt = [trial; 32];
                 let mut message = blake3::Hasher::new();
                 message
-                    .update(b"KCO1/msg")
+                    .update(b"KOC1/msg")
                     .update(&salt)
                     .update(&transcript);
                 let digest = message.finalize();
@@ -488,10 +488,10 @@ mod tests {
             .ok_or("missing off-sum fixture")?;
         let mut proof = Vec::new();
         let mut recovered_key = blake3::Hasher::new();
-        recovered_key.update(b"KCO1/pk");
+        recovered_key.update(b"KOC1/pk");
         for (position, digit) in digits.into_iter().enumerate() {
             let mut start = blake3::Hasher::new_keyed(&seed);
-            start.update(b"KCO1/start").update(&[position as u8]);
+            start.update(b"KOC1/start").update(&[position as u8]);
             let mut node = start.finalize();
             for _ in 0..digit {
                 node = blake3::hash(node.as_bytes());
