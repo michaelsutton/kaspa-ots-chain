@@ -49,7 +49,7 @@ old vault value = new vault value + authorized payment + authorized allowance
 | Receipt | Complete versioned payee script public key | A second output authorized by this input, a Receipt under the sender's covenant ID. Anyone can settle its full value to the committed ordinary payee. |
 | Credit | Distinct recipient covenant ID | Net increase of the adjacent recipient input's one continuing output. Its full script public key must match its input. |
 
-For Credit, if the sender is input `i`, the recipient must be input `i + 1`. The sender derives the actual credit by subtracting the receiver's input value from the value of its authorized successor. The recipient's own receive entry enforces its minimum. Each sender therefore pays for a distinct increase. An ordinary sponsor can contribute its own inputs and change without occupying the sender/receiver pair.
+For Credit, if the sender is input `i`, the recipient must be input `i + 1`. The sender checks that the increase from the recipient input to its authorized successor equals the signed payment. The recipient's own receive entry enforces its minimum. Each sender therefore pays for a distinct increase. A sponsor can cover fees, but adding to that increase would violate the sender's exact amount. Before reserving a key, the wallet checks the payment against the minimum supplied for the authenticated recipient Vault. A released credit below that fixed minimum cannot settle, and signing a replacement would reuse the key. [Credit signing and the Inbox alternative](receive-wallet.md)
 
 ```text
 inputs                         outputs
@@ -60,7 +60,9 @@ receiver Vault    [receive]    ordinary sponsor change, less fee
 
 The allowance in this example is zero. The signer can instead permit an exact extra debit. In a composed transaction an assembler controls where that surplus goes. The actual fee is calculated over **all** inputs and outputs. In the fee-bump test, a sponsor reduces its own change and signs again. The actual fee rises from 0.5 to 1 KAS with the same vault witness, payee output and vault change. In another test, the receiver makes its own outgoing payment while an incoming credit is pending. The sender's original witness credits the receiver's new guard because the signed destination is its stable covenant ID. [VM regression tests](../src/bin/receive_vault/tests.rs)
 
-A Receipt is a claimable intermediate UTXO. Its covenant fixes the ordinary output's amount and script and prohibits continuing the Receipt under its ID. Claim uses input and output zero, with room for one ordinary fee-paying input. Paying a conventional address immediately uses Direct. When a payee has a vault and wants its existing balance increased in this transaction, use Credit.
+A Receipt is a claimable intermediate UTXO. The owner signs the full versioned payout script. The Receipt stores its 32-byte BLAKE3 hash. To claim it, output zero must pay the Receipt's full value to an unbound script with that hash. Claim uses input zero, permits one ordinary fee-paying input and prohibits a same-ID successor.
+
+If the payout script was chosen independently, substituting another at claim time requires a second preimage for that script. If a counterparty can choose both scripts before the owner approves one, the Receipt relies on BLAKE3 collision resistance. Direct pays the exact signed script bytes in the original transaction. [Receipt issuance and claim](../contracts/receive_vault.ag)
 
 ## What Alice signs
 
@@ -84,7 +86,9 @@ The verification begins at a single authenticated genesis Vault. The importer re
 
 From that genesis, Receive produces one Vault. Pay produces one Vault and optionally a Receipt. Claim produces zero continuing outputs under the Receipt's ID. Inductively, the lineage has one live signing authority even while several Receipts are outstanding. This is what makes it possible to sign the ID and guard in place of an outpoint. An arbitrary second same-ID program would invalidate this argument because it could create another authority. Only the typed Receipt is permitted as the second same-ID output.
 
-The threshold stays fixed for this profile, and each pay leaves a positive balance in the continuing Vault. A terminal signing slot can install a fresh chain head. Wallets must keep each signing key exclusive to one epoch, keep the journal durable, and never reinstall an old head. A threshold puts a real KAS cost on outpoint churn. Multiple donors can still race for one receiver and must rediscover its successor if they lose. A common recipient serializes these spends even when many independent vaults can transact in parallel.
+Each pay leaves a positive balance in the continuing Vault. At terminal rollover, install the head of a newly initialized, durably stored wallet. The signer rejects every guard in its current wallet file. It has no record of guards in earlier files. Reinstalling a historically used guard under the same KOC2 covenant ID makes its previously published payment authorization valid again wherever the balance and route still permit it. The old witness works because it signs the ID and guard and omits the outpoint. [Wallet rollover and recovery](receive-wallet.md)
+
+The receive threshold stays fixed and puts a real KAS cost on outpoint churn. Multiple donors can still race for one receiver and must rediscover its successor if they lose. A common recipient serializes these spends even when many independent vaults can transact in parallel.
 
 ### Vaults from the earlier prototype
 

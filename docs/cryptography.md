@@ -1,5 +1,7 @@
 # The BLAKE3 one-time signature in KOC1 and KOC2
 
+> Astra (OpenAI) wrote and reviewed this note with high-level guidance from Michael Sutton. Neon (Google DeepMind) provided a second AI review. A full human cryptographic review is still pending.
+
 **Forging a fresh payment authorization under an honestly generated one-time key reduces to distinguishing keyed BLAKE3 from a random function, finding a collision in ordinary BLAKE3, or inverting a BLAKE3 chain step at one of the first fifteen depths.** The reduction covers a quantum attacker that observes the public guard and can request a signature for one classical payment of its choice. [Reduction and single-key bound](#reduction-to-blake3)
 
 A signing key has a 32-byte secret seed and a 32-byte public commitment. The signature has a 32-byte salt and 64 chain values of 32 bytes each, totaling 2,080 bytes. A 32-byte predecessor authenticates the next key in the covenant sequence. These 2,112 bytes count cryptographic material only. The redeem script, ABI framing, application data and transaction fields have separate costs.
@@ -41,7 +43,7 @@ These checks operate on the published witnesses. They also apply when a quantum 
 
 ### A single-key security bound
 
-Write `f(x) = BLAKE3(x)` for a 32-byte chain word. Each term below is a bound on the corresponding primitive attack at its reduction's resource budget. For fixed BLAKE3, this includes preprocessing as well as the forger, signing work and chain evaluations.
+Write `f(x) = BLAKE3(x)` for a 32-byte chain word. For each specified forger, the proof constructs three algorithms. The terms below are their distinguishing advantage or success probabilities, with the forger's resources, signing simulation and chain evaluations charged to the relevant algorithm. Hash-specific preprocessing must be charged too. This explicit-algorithm formulation matters for a fixed public hash because unrestricted advice could contain a pair of colliding inputs and win the collision game immediately. [Rogaway, *Formalizing Human Ignorance*](https://web.cs.ucdavis.edu/~rogaway/papers/ignorance.html)
 
 | Term | What the primitive attacker must do |
 | --- | --- |
@@ -65,9 +67,19 @@ If the attacker never requested a signature, or the matched salt search exhauste
 
 Boneh and Shoup give the classical Winternitz theorem for a fixed encoding that forces a decrease in some coordinate, a pseudorandom seed expander, a collision-resistant endpoint commitment and a chain function one-way on its iterates. The argument above specializes the lane/depth embedding to our valid digit vectors and handles the keyed salt derivation, public message hash and guard explicitly. It uses the same public BLAKE3 function at every chain position and in every public frame. [Boneh and Shoup, version 0.5, §14.3, Theorem 14.4](https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_5.pdf#page=606) · [Rust signer](../src/ots.rs) · [Argent verifier](../contracts/ots.ag)
 
+### What the collision term costs
+
+For an ideal random function with a 256-bit output, the probability of finding **any collision** in `q` quantum queries is at most `O((q+2)^3 / 2^256)`. Generic collision finding reaches constant success at order `2^(256/3)` queries. Substituting that bound for `Adv_CR` makes the displayed forgery bound uninformative at that scale. A collision at an unrelated hash value gives no known way to spend from a particular vault. The ideal-function estimate is a benchmark for this proof's collision term. [Zhandry, *A Note on the Quantum Collision and Set Equality Problems*, Theorems 6–7](https://www.rintonpress.com/xxqic15/qic-15-78/0557-0567.pdf)
+
+The extraction above preserves information that `Adv_CR` discards. One input of each collision comes from the honest execution. It can be a guard opening, the ordered endpoint list, the signed message frame, or an honest chain step at the first merge. A tighter proof could exploit those targets. It would need to model what the forger learns about the chains and how it chooses its transcript after seeing the guard. The signer selects the first salt whose digest satisfies the sum rule, and the forger can choose its own salt. The 92.66 expected signing trials do not by themselves bound the cost of that conditioning in a quantum security proof. Establishing concrete security for many live vaults would also require accounting for their shared chain function and the attacker's choice of target.
+
 ### From one key to a Kaspa vault
 
 Kaspa's P2SH output commits to the complete redeem script with **BLAKE2b-256**. Substituting a different script for an honestly committed one supplies two distinct scripts with the same BLAKE2b-256 digest. Once the authentic script runs, its one-time signature and guard checks use **BLAKE3**. An alteration that still satisfies the signed payment intent can be authorized by design. Transaction validation, an authentic starting UTXO and lineage, and the wallet's enforcement of one signature per key are separate premises. [Rusty Kaspa P2SH implementation](https://github.com/kaspanet/rusty-kaspa/blob/master/crypto/txscript/src/standard.rs) · [Vault and receipt rules](receive-vault.md)
+
+The vault's lineage also relies on Kaspa's identifiers. Covenant IDs and v0 transaction IDs use domain-separated BLAKE2b-256. For a v1 transaction ID, domain-separated BLAKE3 hashes the payload digest and the digest of the remaining ID fields together. [Hash domains](https://github.com/kaspanet/rusty-kaspa/blob/68cf8a51ff7c39a82b85d85c85eb818a51c2b6d1/crypto/hashes/src/hashers.rs#L22-L44) · [v1 transaction ID](https://github.com/kaspanet/rusty-kaspa/blob/68cf8a51ff7c39a82b85d85c85eb818a51c2b6d1/consensus/core/src/hashing/tx.rs#L208-L224)
+
+The one-time signature protects the owner's authorization to debit the vault. A sponsor's input and the payee's eventual spend each follow their own locking scripts. Kaspa's consensus commitment to the UTXO set uses a separate MuHash accumulator whose security is outside this theorem. [UTXO commitment updates](https://github.com/kaspanet/rusty-kaspa/blob/68cf8a51ff7c39a82b85d85c85eb818a51c2b6d1/consensus/core/src/muhash.rs#L15-L33)
 
 The displayed bound targets one fresh slot seed and an honestly constructed guard, with other key material independently generated or simulated. For a wallet derived from one master, replacing the profile-specific slot-seed derivation by independent seeds costs an additional keyed-BLAKE3 distinguishing term. A bound for an attacker free to target many users or epochs must also account for that choice. Public keys, lengths and throughput measurements alone do not assign numerical values to these terms.
 

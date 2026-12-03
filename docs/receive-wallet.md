@@ -11,10 +11,11 @@ $sender = cargo run --quiet --bin chain-wallet -- init-v2 sender.wallet 2 | Conv
 $receiver = cargo run --quiet --bin chain-wallet -- init-v2 receiver.wallet 2 | ConvertFrom-Json
 $senderId = '77' * 32
 $receiverId = 'aa' * 32
+$receiverMinimum = 100000000
 $senderOutpointTx = '11' * 32
 $receiverOutpointTx = '22' * 32
-cargo run --quiet --bin chain-wallet -- sign-v2 sender.wallet $sender.head $senderId 100000000 20000000000 1000000000 50000000 credit $receiverId | Set-Content -Encoding utf8 credit.json
-cargo run --quiet --bin receive-vault -- --assemble credit.json $senderOutpointTx 2 20000000000 $receiverOutpointTx 3 30000000000 $receiver.head 100000000
+cargo run --quiet --bin chain-wallet -- sign-v2 sender.wallet $sender.head $senderId 100000000 20000000000 1000000000 50000000 credit $receiverId --receiver-min $receiverMinimum | Set-Content -Encoding utf8 credit.json
+cargo run --quiet --bin receive-vault -- --assemble credit.json $senderOutpointTx 2 20000000000 $receiverOutpointTx 3 30000000000 $receiver.head $receiverMinimum
 cargo run --quiet --bin chain-wallet -- inspect receiver.wallet
 ```
 
@@ -23,7 +24,8 @@ All IDs, balances and outpoints above are fixtures. `$senderId` and `$receiverId
 The command takes these arguments, with all amounts in sompi.
 
 ```text
-chain-wallet sign-v2 FILE CURRENT_GUARD COVENANT_ID MIN_RECEIVE LIVE_BALANCE PAYMENT ALLOWANCE MODE TARGET_HEX [ROLLOVER_HEAD]
+chain-wallet sign-v2 FILE CURRENT_GUARD COVENANT_ID MIN_RECEIVE LIVE_BALANCE PAYMENT ALLOWANCE direct|receipt TARGET_SPK [ROLLOVER_HEAD]
+chain-wallet sign-v2 FILE CURRENT_GUARD COVENANT_ID MIN_RECEIVE LIVE_BALANCE PAYMENT ALLOWANCE credit RECEIVER_ID [ROLLOVER_HEAD] --receiver-min SOMPI
 ```
 
 | Mode | Target | Payment |
@@ -34,9 +36,13 @@ chain-wallet sign-v2 FILE CURRENT_GUARD COVENANT_ID MIN_RECEIVE LIVE_BALANCE PAY
 
 The signer sets the recipient amount and the exact local allowance. Vault change equals its current value minus those two numbers. In a composed transaction the assembler may allocate that allowance to fees or other outputs. The owner authorizes this full amount to leave the vault. Other inputs can fund additional fees.
 
-For `direct` and `receipt`, the assembler takes the signed file followed by the sender’s current transaction ID, output index and balance. For `credit`, append the recipient’s current transaction ID, output index, balance, public guard and receive threshold, as shown above. Validate the receiver’s threshold before signing an irrevocable credit. The signer only knows the destination ID and cannot verify an unprovided recipient UTXO.
+For a fresh `credit`, read `--receiver-min` from the authenticated recipient Vault on the intended network. Verify the recipient’s covenant ID and its funding or live Vault script against the claimed receive policy. The policy stays fixed across deposits and owner key rotations. The offline signer relies on this caller-supplied amount. Before reserving a slot it checks that the recipient minimum is positive and the payment meets it. The positional `MIN_RECEIVE` is the sender’s own receive policy. [Verifying a recipient Vault](donor.md)
 
-Only the terminal slot accepts a replacement head. Initialize a distinct fresh KOC2 wallet first and provide its public head as the final argument. Protect that file before signing the rollover. `inspect FILE [GUARD]` reports the local slot and its reservation status.
+A sponsor can pay fees on a signed Credit. Increasing the recipient’s balance above the exact authorized payment would change the signed terms, so a sponsor cannot rescue an already signed below-minimum Credit to this vault. For a smaller amount, choose `direct` **before signing** and pay the recipient’s Inbox address. A sponsor can then supplement the separate Inbox sweep to meet the minimum. [Inbox sweep and sponsor supplement](deposit-inbox.md)
+
+For `direct` and `receipt`, the assembler takes the signed file followed by the sender’s current transaction ID, output index and balance. For `credit`, append the recipient’s current transaction ID, output index, balance, public guard and receive threshold, as shown above. The extra signing flag affects only the preflight check. Existing signed KOC2 jobs still assemble as before. A previously reserved credit can also reproduce its identical witness with the earlier command line.
+
+Only the terminal slot accepts a replacement head. Initialize a distinct fresh KOC2 wallet first, protect that file, then provide its public head in the `ROLLOVER_HEAD` position. The signer checks only its current file. A guard reused from an older file can reactivate a payment already signed under this covenant ID. `inspect FILE [GUARD]` reports the local slot and its reservation status.
 
 ## What survives an incoming deposit
 

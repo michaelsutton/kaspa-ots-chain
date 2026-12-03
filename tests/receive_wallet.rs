@@ -122,6 +122,8 @@ fn v2_reserves_stable_terms_across_deposits_and_competing_processes() -> Result<
                 "credit",
                 &receiver_id,
                 replacement,
+                "--receiver-min",
+                "100000000",
             ])
             .output()?,
     )?;
@@ -327,13 +329,39 @@ fn address_by_covenant_id_credits_an_existing_key_without_using_its_wallet() -> 
         c
     };
     for invalid in [&sender_id, &"00".repeat(32), &"22".repeat(31)] {
-        assert!(!payment(invalid).output()?.status.success());
+        refuses(
+            payment(invalid)
+                .args(["--receiver-min", "1000000000"])
+                .output()?,
+            "distinct nonzero receiver covenant ID",
+        );
     }
+    let initial_journal = fs::read(&sender)?;
+    refuses(
+        payment(&receiver_id).output()?,
+        "fresh credit requires --receiver-min",
+    );
+    for invalid_minimum in ["1000000001", "0"] {
+        refuses(
+            payment(&receiver_id)
+                .args(["--receiver-min", invalid_minimum])
+                .output()?,
+            "receiver's positive minimum",
+        );
+    }
+    assert_eq!(fs::read(&sender)?, initial_journal);
     assert_eq!(
         decode(command("inspect", &sender).output()?)?["bound"],
         false
     );
-    let signed = decode(payment(&receiver_id).output()?)?;
+    // The sender's minimum is 1 KAS. The receiver accepts this exact 10 KAS payment.
+    let signed = decode(
+        payment(&receiver_id)
+            .args(["--receiver-min", "1000000000"])
+            .output()?,
+    )?;
+    assert_eq!(decode(payment(&receiver_id).output()?)?, signed);
+    refuses(payment(&"ab".repeat(32)).output()?, "different spend");
     fs::write(&file, serde_json::to_vec(&signed)?)?;
     let assembled = decode(
         Command::new(env!("CARGO_BIN_EXE_receive-vault"))
@@ -347,7 +375,7 @@ fn address_by_covenant_id_credits_an_existing_key_without_using_its_wallet() -> 
                 "3",
                 "30000000000",
                 receiving_guard,
-                "100000000",
+                "1000000000",
             ])
             .output()?,
     )?;

@@ -46,7 +46,8 @@ chain-wallet init FILE SLOTS
 chain-wallet init-v2 FILE SLOTS
 chain-wallet inspect FILE [CURRENT_GUARD]
 chain-wallet sign FILE CURRENT_GUARD TXID INDEX INPUT_SOMPI CHANGE_SOMPI PAYMENT_SOMPI SPK_HEX [ROLLOVER_HEAD]
-chain-wallet sign-v2 FILE CURRENT_GUARD COVENANT_ID MIN_RECEIVE LIVE_BALANCE PAYMENT ALLOWANCE direct|receipt|credit TARGET_HEX [ROLLOVER_HEAD]";
+chain-wallet sign-v2 FILE CURRENT_GUARD COVENANT_ID MIN_RECEIVE LIVE_BALANCE PAYMENT ALLOWANCE direct|receipt TARGET_SPK [ROLLOVER_HEAD]
+chain-wallet sign-v2 FILE CURRENT_GUARD COVENANT_ID MIN_RECEIVE LIVE_BALANCE PAYMENT ALLOWANCE credit RECEIVER_ID [ROLLOVER_HEAD] --receiver-min SOMPI";
 
 fn word(s: &str) -> Result<Word> {
     let mut bytes = ZERO;
@@ -318,7 +319,11 @@ impl Wallet {
                 "payment_spk": hex::encode(spend.payment_spk) }}))
     }
 
-    fn sign_receive_payment(&mut self, args: &[String]) -> Result<serde_json::Value> {
+    fn sign_receive_payment(
+        &mut self,
+        args: &[String],
+        receiver_min: Option<u64>,
+    ) -> Result<serde_json::Value> {
         self.require_profile(Profile::Receive)?;
         let guard = word(&args[0])?;
         let slot = self.slot(guard)?;
@@ -340,6 +345,23 @@ impl Wallet {
             destination: hex::decode(&args[7])?,
         };
         let transcript = pay.transcript()?;
+        match (pay.mode, receiver_min) {
+            (Mode::Credit, Some(minimum)) if minimum == 0 || pay.payment < minimum => {
+                return Err("credit must meet the receiver's positive minimum in sompi".into());
+            }
+            // A matching reservation can reproduce the exact witness from an older CLI.
+            // reserve() checks its transcript under this same exclusive wallet lock.
+            (Mode::Credit, None) if self.binding(slot)?.is_none() => {
+                return Err(
+                    "fresh credit requires --receiver-min SOMPI from the verified recipient vault"
+                        .into(),
+                );
+            }
+            (Mode::Direct | Mode::Receipt, Some(_)) => {
+                return Err("--receiver-min applies only to credit".into());
+            }
+            _ => {}
+        }
         // A borrow can replace the outpoint and increase the balance. The
         // journal binds only the stable authorization the contract verifies.
         if live_balance > MAX_SOMPI
@@ -379,8 +401,17 @@ fn run() -> Result<serde_json::Value> {
         [cmd, path, fields @ ..] if cmd == "sign" && (7..=8).contains(&fields.len()) => {
             Wallet::open(Path::new(path))?.sign(fields)
         }
-        [cmd, path, fields @ ..] if cmd == "sign-v2" && (8..=9).contains(&fields.len()) => {
-            Wallet::open(Path::new(path))?.sign_receive_payment(fields)
+        [cmd, path, fields @ ..] if cmd == "sign-v2" => {
+            let (fields, receiver_min) = match fields {
+                [fields @ .., flag, amount] if flag == "--receiver-min" => {
+                    (fields, Some(amount.parse()?))
+                }
+                fields => (fields, None),
+            };
+            if !(8..=9).contains(&fields.len()) {
+                return Err(USAGE.into());
+            }
+            Wallet::open(Path::new(path))?.sign_receive_payment(fields, receiver_min)
         }
         _ => Err(USAGE.into()),
     }
