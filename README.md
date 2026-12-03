@@ -1,6 +1,6 @@
-# Kaspa OTS Chain — 7,073-byte vault script, 26 payments per block
+# Kaspa OTS Chain — 26 post-quantum vault payments per block
 
-**Kaspa One-Time Signature Chain** (KOC) authorizes native KAS payments with a 2,080-byte hash-based signature designed for post-quantum security. The receive vault pays an ordinary address, keeps the change and advances to its next signing key. A complete self-funded payment is an estimated 9,530 bytes. The block figure assumes the measured amounts, independent vaults and an otherwise empty block. [Receive-vault measurements](docs/receive-vault.md#what-fits-in-a-block)
+**Kaspa One-Time Signature Chain** (KOC) authorizes native KAS payments with a 2,080-byte hash-based signature. The receive vault’s **7,073-byte redeem script** verifies the signature and keeps the change under the next signing key. In the benchmark, a self-funded payment to an ordinary Kaspa address takes an estimated 9,530 bytes. The block count assumes the measured amounts, independent vaults and an otherwise empty block. [Receive-vault measurements](docs/receive-vault.md#what-fits-in-a-block)
 
 **Experimental.** For one honestly generated key used to sign at most one payment, forging a different payment with a quantum computer would yield an attack on BLAKE3’s keyed mode, collision resistance, or one-wayness on iterated hash chains. The exact covenant scripts, their compiled behavior and the wallet’s enforcement of one-time use still need independent audit. All measurements come from local execution in Rusty Kaspa’s VM. [Security argument and assumptions](docs/cryptography.md#reduction-to-blake3)
 
