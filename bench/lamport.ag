@@ -2,6 +2,7 @@
 // opposite public hash in canonical 0,1 order. Bits are read LSB first.
 state VaultState {
     byte[32] guard;
+    byte[16] vault_salt;
 }
 
 fn recover_key(byte[32] digest, byte[] proof) -> byte[32] {
@@ -52,11 +53,11 @@ actor Vault owns VaultState {
             + (tx.outputs[1].value as byte[8]) + tx.outputs[1].scriptPubKey);
         byte[32] digest = blake3(byte[](byte[]("KLP1/msg") + transcript));
         byte[32] pk = recover_key(digest, proof);
-        byte[32] ordinary = blake3(byte[](byte[]("KOC1/link") + previous + pk));
+        byte[32] ordinary = blake3(byte[](byte[]("KOC1/link") + vault_salt + previous + pk));
         if (ordinary != guard) {
-            require(blake3(byte[](byte[]("KOC1/link") + zero + pk)) == guard);
+            require(blake3(byte[](byte[]("KOC1/link") + vault_salt + zero + pk)) == guard);
         }
-        VaultState updated = { guard: previous };
+        VaultState updated = { guard: previous, vault_salt: vault_salt };
         unrestricted(next.value);
         become next <- Vault(updated);
     }

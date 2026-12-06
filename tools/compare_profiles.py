@@ -137,8 +137,8 @@ def compile_profile(compiler, source, work):
     artifact = json.loads((work / "build" / "artifact.json").read_text(encoding="utf-8"))
     plans = artifact["argent"]["template_plan"]["templates"]
     template = next(p for p in plans if p["actor"] == "Vault")["actor_type_handle"]["template"]
-    # One byte[32] state field encodes to a one-byte push and 32 bytes.
-    return len(template["prefix"]) + 33 + len(template["suffix"])
+    # The byte[32] guard and byte[16] vault salt each encode to a one-byte push and their bytes.
+    return len(template["prefix"]) + 33 + 17 + len(template["suffix"])
 
 
 def main():

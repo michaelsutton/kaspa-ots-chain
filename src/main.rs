@@ -25,7 +25,7 @@ use kaspa_consensus_core::{
 };
 use kaspa_ots_chain::{
     Spend,
-    ots::{Signature, SigningKey, Word, link},
+    ots::{Signature, SigningKey, VaultSalt, Word, link},
 };
 use kaspa_txscript::{
     EngineCtx, EngineFlags, TxScriptEngine, caches::Cache, covenants::CovenantsContext,
@@ -38,12 +38,14 @@ const INITIAL_VALUE: u64 = 20_000_000_000;
 const PAYMENT: u64 = 1_000_000_000;
 const FEE: u64 = 50_000_000;
 const VAULT: &str = "Vault";
+const VAULT_SALT: VaultSalt = [0x4c; 16];
 
 #[cfg_attr(test, derive(Clone))]
 struct Coin {
     point: TransactionOutpoint,
     utxo: UtxoEntry,
     guard: Word,
+    vault_salt: VaultSalt,
 }
 
 struct Payment {
@@ -95,7 +97,7 @@ fn initial_coin(builder: &TxBuilder<'_>, guard: Word) -> Result<Coin> {
             0,
             "launch::vault",
             VAULT,
-            state! { guard: guard },
+            state! { guard: guard, vault_salt: VAULT_SALT },
             INITIAL_VALUE,
         );
     let mut launch = builder.build(&context)?;
@@ -111,6 +113,7 @@ impl Coin {
             point: output.outpoint,
             utxo: output.utxo,
             guard,
+            vault_salt: VAULT_SALT,
         })
     }
 }
@@ -151,9 +154,9 @@ fn build_payment(
     coin: Coin,
     spend: &Spend,
     to: ScriptPublicKey,
-    signature: Signature,
+    sig: Signature,
 ) -> Result<Payment> {
-    let call = EntryCall::new("pay").args(args![spend.previous, signature.salt, signature.proof]);
+    let call = EntryCall::new("pay").args(args![spend.previous, sig.sig_salt, sig.proof]);
     build_call(builder, coin, spend, to, call)
 }
 
@@ -168,7 +171,7 @@ fn build_call(
     let context = TxContext::new()
         .actor_input(
             VAULT,
-            state! { guard: coin.guard },
+            state! { guard: coin.guard, vault_salt: coin.vault_salt },
             call,
             coin.point,
             coin.utxo.clone(),
@@ -176,7 +179,7 @@ fn build_call(
         )
         .actor_output(
             VAULT,
-            state! { guard: spend.previous },
+            state! { guard: spend.previous, vault_salt: coin.vault_salt },
             CovenantBinding::new(0, covenant_id),
             spend.change,
         )
@@ -278,9 +281,9 @@ fn two_payments(artifact: &Artifact) -> Result<[Payment; 2]> {
     let first = SigningKey::from_seed([0x11; 32]);
     let terminal = SigningKey::from_seed([0x22; 32]);
     let replacement = SigningKey::from_seed([0x33; 32]);
-    let middle = link([0; 32], terminal.public_key());
-    let head = link(middle, first.public_key());
-    let new_head = link([0; 32], replacement.public_key());
+    let middle = link(VAULT_SALT, [0; 32], terminal.public_key());
+    let head = link(VAULT_SALT, middle, first.public_key());
+    let new_head = link(VAULT_SALT, [0; 32], replacement.public_key());
     let first_tx = pay(&builder, initial_coin(&builder, head)?, first, middle)?;
     let rollover_tx = pay(
         &builder,
@@ -430,7 +433,7 @@ mod tests {
         let builder = TxBuilder::new(artifact())?;
         let previous = [0x31; 32];
         let key = SigningKey::from_seed([0x61; 32]);
-        let coin = initial_coin(&builder, link(previous, key.public_key()))?;
+        let coin = initial_coin(&builder, link(VAULT_SALT, previous, key.public_key()))?;
         let to = destination();
         let spend = fixture_spend(&coin, previous, &to)?;
         let sig = key.sign(&spend.transcript()?);
@@ -442,7 +445,7 @@ mod tests {
             ("long proof", |s| s.proof.push(0)),
             ("modified chain word", |s| s.proof[32] ^= 1),
             ("reordered chain words", |s| s.proof[..64].rotate_left(32)),
-            ("modified salt", |s| s.salt[0] ^= 1),
+            ("modified salt", |s| s.sig_salt[0] ^= 1),
         ];
         for (label, edit) in edits {
             let mut changed = sig.clone();
@@ -461,20 +464,20 @@ mod tests {
         let seed = [0x68; 32];
         let previous = [0x72; 32];
         let public_key = SigningKey::from_seed(seed).public_key();
-        let coin = initial_coin(&builder, link(previous, public_key))?;
+        let coin = initial_coin(&builder, link(VAULT_SALT, previous, public_key))?;
         let to = destination();
         let spend = fixture_spend(&coin, previous, &to)?;
         let transcript = spend.transcript()?;
 
         // Make an otherwise valid opening of this fresh fixture key for a
         // digest the production signer would reject. Use a public test salt.
-        let (salt, digits) = (0..=u8::MAX)
+        let (sig_salt, digits) = (0..=u8::MAX)
             .find_map(|trial| {
-                let salt = [trial; 32];
+                let sig_salt = [trial; 32];
                 let mut message = blake3::Hasher::new();
                 message
                     .update(b"KOC1/msg")
-                    .update(&salt)
+                    .update(&sig_salt)
                     .update(&transcript);
                 let digest = message.finalize();
                 let digits: Vec<_> = digest
@@ -483,7 +486,7 @@ mod tests {
                     .flat_map(|b| [b >> 4, b & 15])
                     .collect();
                 (digits.iter().copied().map(u16::from).sum::<u16>() != 480)
-                    .then_some((salt, digits))
+                    .then_some((sig_salt, digits))
             })
             .ok_or("missing off-sum fixture")?;
         let mut proof = Vec::new();
@@ -503,7 +506,7 @@ mod tests {
             recovered_key.update(node.as_bytes());
         }
         assert_eq!(*recovered_key.finalize().as_bytes(), public_key);
-        let result = build_payment(&builder, coin, &spend, to, Signature { salt, proof });
+        let result = build_payment(&builder, coin, &spend, to, Signature { sig_salt, proof });
         let err = result
             .err()
             .ok_or("accepted off-sum openings with correct endpoints")?;
@@ -521,10 +524,10 @@ mod tests {
     fn nonterminal_key_cannot_choose_a_different_guard() -> Result<()> {
         let builder = TxBuilder::new(artifact())?;
         let key = SigningKey::from_seed([0x54; 32]);
-        let head = link([0x10; 32], key.public_key());
+        let head = link(VAULT_SALT, [0x10; 32], key.public_key());
         assert!(pay(&builder, initial_coin(&builder, head)?, key, [0x20; 32]).is_err());
         let terminal = SigningKey::from_seed([0x55; 32]);
-        let head = link([0; 32], terminal.public_key());
+        let head = link(VAULT_SALT, [0; 32], terminal.public_key());
         let coin = initial_coin(&builder, head)?;
         let to = destination();
         let mut spend = fixture_spend(&coin, [1; 32], &to)?;

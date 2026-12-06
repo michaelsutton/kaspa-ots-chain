@@ -165,10 +165,14 @@ fn unsigned_receive_only_advances_value_and_preserves_the_guard_and_threshold() 
             "accepted invalid successor balance {value}"
         );
     }
-    for (guard, threshold) in [([0x78; 32], THRESHOLD), (vault.guard, THRESHOLD + 1)] {
+    for (guard, vault_salt, threshold) in [
+        ([0x78; 32], VAULT_SALT, THRESHOLD),
+        (vault.guard, [0; 16], THRESHOLD),
+        (vault.guard, VAULT_SALT, THRESHOLD + 1),
+    ] {
         let replacement = builder.covenant_utxo(
             VAULT,
-            state! { guard: guard, min_receive: threshold },
+            state! { guard: guard, vault_salt: vault_salt, min_receive: threshold },
             next.output.utxo.amount,
             0,
             false,

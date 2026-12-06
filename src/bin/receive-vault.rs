@@ -26,7 +26,7 @@ use kaspa_consensus_core::{
 };
 use kaspa_ots_chain::{
     advanced::{Mode, Pay},
-    ots::{Signature, SigningKey, Word, link},
+    ots::{Signature, SigningKey, VaultSalt, Word},
     receive_target::ReceiveTarget,
 };
 use kaspa_txscript::{
@@ -37,9 +37,14 @@ use kaspa_txscript::{
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 const VAULT: &str = "Vault";
+const VAULT_SALT: VaultSalt = [0x4c; 16];
 const OPENING_BALANCE: u64 = 20_000_000_000;
 const THRESHOLD: i64 = 100_000_000;
 const FEE: u64 = 50_000_000;
+
+fn link(previous: Word, pk: Word) -> Word {
+    kaspa_ots_chain::ots::link(VAULT_SALT, previous, pk)
+}
 
 fn compile() -> Result<Artifact> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -86,6 +91,7 @@ impl Funding {
 struct Vault {
     output: CovenantOutput,
     guard: Word,
+    vault_salt: VaultSalt,
     min_receive: i64,
 }
 
@@ -94,12 +100,13 @@ impl Vault {
         Ok(Self {
             output: CovenantOutput::from_tx(tx, index)?,
             guard,
+            vault_salt: VAULT_SALT,
             min_receive,
         })
     }
 
     fn state(&self) -> BTreeMap<String, ArtifactValue> {
-        state! { guard: self.guard, min_receive: self.min_receive }
+        state! { guard: self.guard, vault_salt: self.vault_salt, min_receive: self.min_receive }
     }
 
     fn append<'a>(&self, context: TxContext<'a>, call: EntryCall<'a>) -> TxContext<'a> {
@@ -122,6 +129,7 @@ impl Vault {
         ReceiveTarget {
             covenant_id: self.output.covenant_id,
             guard: self.guard,
+            vault_salt: self.vault_salt,
             min_receive: self.min_receive.try_into()?,
         }
         .append(
@@ -253,7 +261,7 @@ fn genesis(builder: &TxBuilder<'_>, funding_tag: u8, guard: Word) -> Result<Vaul
         0,
         "launch::receive_vault",
         VAULT,
-        state! { guard: guard, min_receive: THRESHOLD },
+        state! { guard: guard, vault_salt: VAULT_SALT, min_receive: THRESHOLD },
         OPENING_BALANCE,
     );
     let launch = Executed::build(builder, &context, vec![funding.entry])?;
@@ -261,11 +269,13 @@ fn genesis(builder: &TxBuilder<'_>, funding_tag: u8, guard: Word) -> Result<Vaul
         &launch.tx,
         builder,
         guard,
+        VAULT_SALT,
         THRESHOLD as u64,
     )?;
     Ok(Vault {
         output,
         guard,
+        vault_salt: VAULT_SALT,
         min_receive: THRESHOLD,
     })
 }
@@ -322,7 +332,7 @@ impl Intent {
             self.fields.allowance as i64,
             self.fields.mode as i64,
             self.fields.destination.clone(),
-            self.signature.salt,
+            self.signature.sig_salt,
             self.signature.proof.clone()
         ])
     }
@@ -346,7 +356,7 @@ impl Intent {
         }
         let context = context.actor_output(
             VAULT,
-            state! { guard: self.fields.previous, min_receive: vault.min_receive },
+            state! { guard: self.fields.previous, vault_salt: vault.vault_salt, min_receive: vault.min_receive },
             binding,
             change,
         );

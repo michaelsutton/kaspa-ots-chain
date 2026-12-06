@@ -111,13 +111,14 @@ pub struct Sweep {
 
 mod target_fields {
     use super::*;
-    use serde::{Deserializer, Serializer};
+    use serde::{Deserializer, Serializer, de::Error as _};
 
     #[derive(Serialize, Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Fields {
         vault_id: Hash,
         guard: Hash,
+        vault_salt: String,
         min_receive: u64,
     }
 
@@ -128,6 +129,7 @@ mod target_fields {
         Fields {
             vault_id: target.covenant_id,
             guard: Hash::from_bytes(target.guard),
+            vault_salt: hex::encode(target.vault_salt),
             min_receive: target.min_receive,
         }
         .serialize(serializer)
@@ -140,6 +142,7 @@ mod target_fields {
         Ok(ReceiveTarget {
             covenant_id: fields.vault_id,
             guard: fields.guard.as_bytes(),
+            vault_salt: hex::FromHex::from_hex(fields.vault_salt).map_err(D::Error::custom)?,
             min_receive: fields.min_receive,
         })
     }

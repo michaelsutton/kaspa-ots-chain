@@ -2,6 +2,7 @@ import "./ots.ag";
 
 state VaultState {
     byte[32] guard;
+    byte[16] vault_salt;
     int min_receive;
 }
 
@@ -33,7 +34,7 @@ actor Vault owns VaultState {
     // One authorizing Vault per verified genesis. Every pay preserves that
     // one Vault. A Receipt can only exit to the ordinary payment script.
     entry pay(byte[32] previous, int allowance, int mode, byte[] destination,
-        byte[32] salt, byte[] proof) emits { next: Vault, receipts: Receipt[0..=1] } {
+        byte[32] sig_salt, byte[] proof) emits { next: Vault, receipts: Receipt[0..=1] } {
         int i = this.activeInputIndex;
         byte[32] id = OpInputCovenantId(i);
         byte[32] zero = byte[32](id ^ id);
@@ -77,12 +78,12 @@ actor Vault owns VaultState {
         byte[] intent = byte[](byte[]("KOC2/pay") + id + guard + previous
             + (min_receive as byte[8]) + (amount as byte[8]) + (allowance as byte[8])
             + (mode as byte[1]) + destination);
-        byte[32] digest = blake3(byte[](byte[]("KOC2/msg") + salt + intent));
+        byte[32] digest = blake3(byte[](byte[]("KOC2/msg") + sig_salt + intent));
         byte[32] pk = recover_key(digest, proof);
-        if (blake3(byte[](byte[]("KOC1/link") + previous + pk)) != guard) {
-            require(blake3(byte[](byte[]("KOC1/link") + zero + pk)) == guard);
+        if (blake3(byte[](byte[]("KOC1/link") + vault_salt + previous + pk)) != guard) {
+            require(blake3(byte[](byte[]("KOC1/link") + vault_salt + zero + pk)) == guard);
         }
-        VaultState updated = { guard: previous, min_receive: min_receive };
+        VaultState updated = { guard: previous, vault_salt: vault_salt, min_receive: min_receive };
         become { next <- Vault(updated), receipts <- Receipt[](payout_states) };
     }
 }

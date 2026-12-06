@@ -5,10 +5,11 @@ import "./ots.ag";
 
 state VaultState {
     byte[32] guard;
+    byte[16] vault_salt;
 }
 
 actor Vault owns VaultState {
-    entry pay(byte[32] previous, byte[32] salt, byte[] proof) emits next: Vault {
+    entry pay(byte[32] previous, byte[32] sig_salt, byte[] proof) emits next: Vault {
         require(tx.version == 1);
         require(tx.inputs.length == 1);
         require(tx.outputs.length == 2);
@@ -27,16 +28,16 @@ actor Vault owns VaultState {
             + (tx.inputs[0].outpointIndex as byte[8]) + (self.value as byte[8])
             + previous + (tx.outputs[0].value as byte[8])
             + (tx.outputs[1].value as byte[8]) + tx.outputs[1].scriptPubKey);
-        byte[32] digest = blake3(byte[](byte[]("KOC1/msg") + salt + transcript));
+        byte[32] digest = blake3(byte[](byte[]("KOC1/msg") + sig_salt + transcript));
         byte[32] pk = recover_key(digest, proof);
-        byte[32] ordinary = blake3(byte[](byte[]("KOC1/link") + previous + pk));
+        byte[32] ordinary = blake3(byte[](byte[]("KOC1/link") + vault_salt + previous + pk));
         if (ordinary != guard) {
             // A key explicitly committed with a zero predecessor can install a
             // fresh nonzero chain head. The signature covers that exact head.
-            require(blake3(byte[](byte[]("KOC1/link") + zero + pk)) == guard);
+            require(blake3(byte[](byte[]("KOC1/link") + vault_salt + zero + pk)) == guard);
         }
 
-        VaultState updated = { guard: previous };
+        VaultState updated = { guard: previous, vault_salt: vault_salt };
         // The transcript above signs the value of this exact output.
         unrestricted(next.value);
         become next <- Vault(updated);

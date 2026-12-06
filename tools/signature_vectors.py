@@ -19,7 +19,8 @@ def vector(profile, seed):
     endpoints = b"".join(chain_word(start, 15) for start in starts)
     public_key = blake3(b"KOC1/pk" + endpoints).digest()
     previous = bytes([0xA5]) * 32
-    guard = blake3(b"KOC1/link" + previous + public_key).digest()
+    vault_salt = bytes([0x4C]) * 16
+    guard = blake3(b"KOC1/link" + vault_salt + previous + public_key).digest()
 
     if profile == "KOC1":
         transcript = b"Kaspa KOC1 vector 1"
@@ -34,8 +35,8 @@ def vector(profile, seed):
     nonce_key = blake3(b"KOC1/nonce" + transcript, key=seed).digest()
     message_tag = (profile + "/msg").encode("ascii")
     for trial in count():
-        salt = blake3(b"KOC1/trial" + struct.pack("<Q", trial), key=nonce_key).digest()
-        digest = blake3(message_tag + salt + transcript).digest()
+        sig_salt = blake3(b"KOC1/trial" + struct.pack("<Q", trial), key=nonce_key).digest()
+        digest = blake3(message_tag + sig_salt + transcript).digest()
         digits = [int(nibble, 16) for nibble in digest.hex()]
         if sum(digits) == 480:
             break
@@ -49,14 +50,15 @@ def vector(profile, seed):
         "seed": seed.hex(),
         "transcript": transcript.hex(),
         "predecessor": previous.hex(),
+        "vault_salt": vault_salt.hex(),
         "public_key": public_key.hex(),
         "guard": guard.hex(),
         "counter": trial,
-        "salt": salt.hex(),
+        "sig_salt": sig_salt.hex(),
         "message_digest": digest.hex(),
         "blake3_proof": blake3(proof).hexdigest(),
         "sha256_proof": sha256(proof).hexdigest(),
-        "signature": (salt + proof).hex(),
+        "signature": (sig_salt + proof).hex(),
     }
 
 

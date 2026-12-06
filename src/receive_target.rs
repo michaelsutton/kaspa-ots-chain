@@ -10,14 +10,15 @@ use kaspa_consensus_core::{
     tx::{CovenantBinding, TransactionOutpoint, UtxoEntry},
 };
 
-use crate::ots::Word;
+use crate::ots::{VaultSalt, Word};
 
 /// Public recipient state for one verified KOC2 Vault. Borrowed receives keep
-/// all three fields. An owner payment changes the guard.
+/// all four fields. An owner payment changes the guard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReceiveTarget {
     pub covenant_id: Hash,
     pub guard: Word,
+    pub vault_salt: VaultSalt,
     pub min_receive: u64,
 }
 
@@ -52,7 +53,8 @@ impl ReceiveTarget {
             .filter(|value| *value <= MAX_SOMPI)
             .ok_or("receive would exceed the Kaspa money range")?;
         let min_receive = i64::try_from(self.min_receive)?;
-        let state = state! { guard: self.guard, min_receive: min_receive };
+        let state =
+            state! { guard: self.guard, vault_salt: self.vault_salt, min_receive: min_receive };
         let expected = builder.genesis_output("Vault", state.clone(), live.amount)?;
         if live.script_public_key != expected.script_public_key {
             return Err("live script does not match the trusted Vault, guard and minimum".into());
@@ -115,13 +117,14 @@ mod tests {
         let target = ReceiveTarget {
             covenant_id: Hash::from_bytes([0xb1; 32]),
             guard: [0xb2; 32],
+            vault_salt: [0xb3; 16],
             min_receive: 100_000_000,
         };
         let point = TransactionOutpoint::new(Hash::from_bytes([0x71; 32]), 2);
         let entry = builder
             .covenant_utxo(
                 "Vault",
-                state! { guard: target.guard, min_receive: target.min_receive as i64 },
+                state! { guard: target.guard, vault_salt: target.vault_salt, min_receive: target.min_receive as i64 },
                 5_000_000_000,
                 0,
                 false,
