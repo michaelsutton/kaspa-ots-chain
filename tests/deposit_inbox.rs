@@ -297,6 +297,30 @@ fn ordinary_send_and_sponsored_sweep() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn typed_inbox_deposit_matches_the_ordinary_address_and_sweeps() -> Result<()> {
+    let builder = builder()?;
+    let amount = 5 * KAS;
+    let (ordinary, mut sweep) = fixture(&builder, amount)?;
+    let payer = ordinary_coin(0x22, amount + FEE);
+    let context = TxContext::new()
+        .input(payer.outpoint, payer.utxo.clone(), unlock(), 0)
+        .unbound_actor_output(
+            "deposit_inbox::Inbox",
+            state! { vault_id: sweep.target.covenant_id.as_bytes() },
+            amount,
+        );
+    let typed = finalized(builder.build(&context)?, &[payer.utxo])?;
+    assert_eq!(typed.outputs[0], ordinary.outputs[0]);
+    assert!(typed.outputs[0].covenant.is_none());
+
+    sweep.deposit = coin_from_output(&typed, 0);
+    let swept = sweep.build(&builder, &MAINNET_PARAMS, unlock())?;
+    assert_eq!(swept.inputs[0].previous_outpoint, sweep.deposit.outpoint);
+    assert_eq!(swept.outputs[0].value, INITIAL + amount);
+    Ok(())
+}
+
 // Measure script authorization even if an edited transaction would also
 // invalidate an ordinary SIGHASH_ALL or require a larger execution budget.
 fn accepts(tx: &Transaction, entries: &[UtxoEntry], index: usize) -> bool {

@@ -113,6 +113,7 @@ dependencies = [
 [[package]]
 name = "argent"
 version = "0.1.0"
+source = "git+https://github.com/argent-lang/argent?rev=a7675a3203608b3c0220f287f82ce49503399fa9#a7675a3203608b3c0220f287f82ce49503399fa9"
 dependencies = [
  "argent-artifact",
  "argent-genesis",
@@ -134,6 +135,7 @@ dependencies = [
 [[package]]
 name = "argent-artifact"
 version = "0.1.0"
+source = "git+https://github.com/argent-lang/argent?rev=a7675a3203608b3c0220f287f82ce49503399fa9#a7675a3203608b3c0220f287f82ce49503399fa9"
 dependencies = [
  "blake2b_simd",
  "blake3",
@@ -148,6 +150,7 @@ dependencies = [
 [[package]]
 name = "argent-genesis"
 version = "0.1.0"
+source = "git+https://github.com/argent-lang/argent?rev=a7675a3203608b3c0220f287f82ce49503399fa9#a7675a3203608b3c0220f287f82ce49503399fa9"
 dependencies = [
  "argent-artifact",
  "argent-runtime",
@@ -162,6 +165,7 @@ dependencies = [
 [[package]]
 name = "argent-runtime"
 version = "0.1.0"
+source = "git+https://github.com/argent-lang/argent?rev=a7675a3203608b3c0220f287f82ce49503399fa9#a7675a3203608b3c0220f287f82ce49503399fa9"
 dependencies = [
  "argent-artifact",
  "blake2b_simd",
@@ -2053,7 +2057,6 @@ dependencies = [
  "kaspa-txscript",
  "serde",
  "serde_json",
- "silverscript-abi",
  "tempfile",
 ]
 

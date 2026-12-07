@@ -8,8 +8,8 @@ publish = false
 default-run = "kaspa-ots-chain"
 
 [dependencies]
-argent = { path = "../argent-lang/argent" }
-argent-runtime = { path = "../argent-lang/argent/crates/argent-runtime" }
+argent = { git = "https://github.com/argent-lang/argent", rev = "a7675a3203608b3c0220f287f82ce49503399fa9" }
+argent-runtime = { git = "https://github.com/argent-lang/argent", rev = "a7675a3203608b3c0220f287f82ce49503399fa9" }
 blake3 = "1.8.5"
 getrandom = "0.2"
 hex = "0.4"
@@ -18,5 +18,4 @@ kaspa-consensus-core = "=2.1.0"
 kaspa-txscript = "=2.2.0"
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
-silverscript-abi = "=1.0.2"
 tempfile = "3"

@@ -68,7 +68,9 @@ impl ReceiveTarget {
             );
         }
         if context.inputs.iter().any(|input| match input {
-            ContextInput::Actor(input) => input.outpoint == live_point,
+            ContextInput::Actor(input) | ContextInput::UnboundActor(input) => {
+                input.outpoint == live_point
+            }
             ContextInput::Ordinary(input) => input.outpoint == live_point,
         }) {
             return Err("transaction already spends the recipient outpoint".into());

@@ -3,10 +3,7 @@
 
 use std::error::Error;
 
-use argent_runtime::{
-    Artifact, ArtifactBundle, InputSigScript, TxBuilder, TxContext, covenant_engine_flags,
-    materialize_redeem_script, state,
-};
+use argent_runtime::{Artifact, ArtifactBundle, InputSigScript, TxBuilder, TxContext, state};
 use kaspa_addresses::{Address, Prefix};
 use kaspa_consensus_core::{
     Hash,
@@ -21,53 +18,19 @@ use kaspa_txscript::{
     extract_script_pub_key_address,
 };
 use serde::{Deserialize, Serialize};
-use silverscript_abi::encode_entry_sig_script;
 
 use crate::receive_target::ReceiveTarget;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const INBOX: &str = "deposit_inbox::Inbox";
 
+pub type DepositBuilder<'a> = TxBuilder<'a>;
+
 /// Attach the two trusted, independently compiled artifacts. The original
 /// ReceiveVault is primary, so its existing receive-target API works as usual.
 pub fn deposit_builder<'a>(vault: &'a Artifact, inbox: &'a Artifact) -> Result<DepositBuilder<'a>> {
     let bundle = ArtifactBundle::new(vault)?.with_artifact(inbox)?;
-    Ok(DepositBuilder {
-        transaction_builder: TxBuilder::from_bundle(&bundle)?,
-        inbox,
-    })
-}
-
-pub struct DepositBuilder<'a> {
-    transaction_builder: TxBuilder<'a>,
-    inbox: &'a Artifact,
-}
-
-impl<'a> std::ops::Deref for DepositBuilder<'a> {
-    type Target = TxBuilder<'a>;
-    fn deref(&self) -> &Self::Target {
-        &self.transaction_builder
-    }
-}
-
-impl DepositBuilder<'_> {
-    // The inbox is ordinary P2SH, so an Argent actor_input (which requires a
-    // covenant ID) cannot spend it. Use the exact compiler ABI entry witness.
-    fn inbox_unlock(&self, vault_id: Hash) -> Result<Vec<u8>> {
-        let abi = &self.inbox.sil_abi;
-        let contract = abi.contracts.get("Inbox").ok_or("missing Inbox contract")?;
-        let entry = contract.entry("sweep").ok_or("missing Inbox.sweep entry")?;
-        let state = state! { vault_id: vault_id.as_bytes() };
-        let redeem = materialize_redeem_script(abi, contract, &state)?;
-        let args = encode_entry_sig_script(abi, "Inbox", contract, "sweep", entry, &[])?;
-        Ok(
-            kaspa_txscript::pay_to_script_hash_signature_script_with_flags(
-                redeem,
-                args,
-                covenant_engine_flags(),
-            )?,
-        )
-    }
+    Ok(TxBuilder::from_bundle(&bundle)?)
 }
 
 /// The sender's ordinary output must have this SPK and no covenant binding.
@@ -75,9 +38,7 @@ pub fn deposit_script(builder: &TxBuilder<'_>, vault_id: Hash) -> Result<ScriptP
     if vault_id == Hash::default() {
         return Err("a deposit inbox needs a nonzero vault ID".into());
     }
-    Ok(builder
-        .genesis_output(INBOX, state! { vault_id: vault_id.as_bytes() }, 1)?
-        .script_public_key)
+    Ok(builder.script_public_key_for_actor(INBOX, state! { vault_id: vault_id.as_bytes() })?)
 }
 
 pub fn deposit_address(builder: &TxBuilder<'_>, vault_id: Hash, prefix: Prefix) -> Result<Address> {
@@ -206,10 +167,12 @@ impl Sweep {
             .checked_sub(self.fee)
             .and_then(|available| available.checked_sub(self.top_up))
             .ok_or("sponsor cannot cover the specified fee and top-up")?;
-        let context = TxContext::new().input(
+        let context = TxContext::new().unbound_actor_input(
+            INBOX,
+            state! { vault_id: self.target.covenant_id.as_bytes() },
+            "sweep",
             self.deposit.outpoint,
             self.deposit.utxo.clone(),
-            builder.inbox_unlock(self.target.covenant_id)?,
             0,
         );
         let context = self.target.append(

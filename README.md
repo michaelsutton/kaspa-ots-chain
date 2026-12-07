@@ -39,13 +39,7 @@ In an otherwise empty block, the measured KOC2 transactions fit **26 self-funded
 
 ## Run it
 
-Use Rust 1.94 or newer. From the directory containing `kaspa-ots-chain`, put the pinned Argent checkout alongside it.
-
-```sh
-git clone https://github.com/argent-lang/argent argent-lang/argent
-git -C argent-lang/argent checkout 427df7f24b9f9a00dc7796f99930e2ee95c0c44b
-cd kaspa-ots-chain
-```
+Use Rust 1.94 or newer. Run the following commands from the repository root. Cargo fetches the pinned Argent compiler and runtime on the first build. [Argent revision](https://github.com/argent-lang/argent/commit/a7675a3203608b3c0220f287f82ce49503399fa9)
 
 ```sh
 cargo run --locked                                      # Sign and verify a KOC1 payment
@@ -55,7 +49,7 @@ cargo run --locked --bin receive-vault -- --inbox-demo  # Pay an address, rotate
 cargo test --locked
 ```
 
-The demos use public fixture keys. The compiler writes artifacts and generated Silverscript under `build/`. A cached workspace can use `--offline --target-dir ../argent-lang/argent/target` as Cargo options.
+The demos use public fixture keys. The compiler writes artifacts and generated Silverscript under `build/`. Once Cargo has cached the dependencies, you can run the same commands with `--offline`.
 
 ## Read the implementation
 
