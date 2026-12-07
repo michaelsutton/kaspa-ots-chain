@@ -56,3 +56,7 @@ Fee bumps or payment edits cannot reuse a slot. Keep the exact transaction plan 
 The journal assumes a single trusted, local filesystem that honors file locks and durable writes. Writable copies, filesystem snapshots restored to older states, multiple signers initialized from the same secret, and malicious local processes can defeat one-time use. Encrypt and control access at the storage layer. Restoring an old backup of an active chain can reuse a key. If a signed transaction becomes permanently unusable, this profile has no skip or recovery branch. Use disposable wallets for offline research.
 
 The library exposes seed-based primitives for test vectors and integration. Reconstructing a signing handle directly bypasses the CLI’s journal.
+
+### Design note for recovery
+
+Explore committing to a separately derived recovery secret at each KOC2 slot. Its preimage would permit one transition that preserves the full vault balance and advances to the precommitted next guard. An external input would pay the fee. A restored wallet could submit the same preimage again after a crash. A previously signed payment could still confirm first. Terminal rollover needs its own rule because the current terminal link has no precommitted successor. This is an open design item.
