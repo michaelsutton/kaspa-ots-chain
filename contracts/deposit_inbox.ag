@@ -1,10 +1,21 @@
 // An ordinary P2SH address for a KOC2 vault. The destination ID survives
-// owner-key rotation. The current guard and outpoint are discovered at sweep.
+// owner-key rotation. The live Vault can sweep deposits or spend them directly.
 state InboxState {
     byte[32] vault_id;
 }
 
 actor Inbox owns InboxState {
+    // Only Vault.pay accepts a final sequence in this lineage and it credits
+    // every preceding input. Receive and Receipt.claim both require sequence 0.
+    entry spend(int vault_input) emits none {
+        require(this.activeInputIndex < vault_input);
+        byte[32] zero = byte[32](vault_id ^ vault_id);
+        require(OpInputCovenantId(this.activeInputIndex) == zero);
+        require(vault_id != zero);
+        require(OpInputCovenantId(vault_input) == vault_id);
+        require(OpTxInputSeq(vault_input) == byte[8](0xffffffffffffffff));
+    }
+
     entry sweep() emits none {
         // One inbox per sweep: these two inputs uniquely identify the deposit
         // and the balance increase it can claim. Other inputs may fund fees.

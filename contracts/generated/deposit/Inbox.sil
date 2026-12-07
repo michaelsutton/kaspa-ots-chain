@@ -3,6 +3,16 @@ pragma silverscript ^0.1.0;
 contract Inbox(byte[32] init_vault_id) {
     byte[32] vault_id = init_vault_id;
 
+    entry spend(int vault_input) {
+        require(OpAuthOutputCount(this.activeInputIndex) == 0);
+        require(this.activeInputIndex < vault_input);
+        byte[32] zero = byte[32](vault_id ^ vault_id);
+        require(OpInputCovenantId(this.activeInputIndex) == zero);
+        require(vault_id != zero);
+        require(OpInputCovenantId(vault_input) == vault_id);
+        require(OpTxInputSeq(vault_input) == byte[8](0xffffffffffffffff));
+    }
+
     entry sweep() {
         require(OpAuthOutputCount(this.activeInputIndex) == 0);
         require(this.activeInputIndex == 0);

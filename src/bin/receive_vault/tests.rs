@@ -56,12 +56,10 @@ fn sponsor_can_double_the_actual_fee_with_the_identical_vault_witness() -> Resul
 
     // Spend the exact same two outpoints. The extra fee comes entirely from
     // reducing the sponsor's own change. Its callback signs the new outputs.
-    let context = vault.append(sponsor.append(TxContext::new()), intent.call());
-    let context = intent.append_outputs(context, &vault, 1)?.output(
-        ordinary_spk(),
-        None,
-        sponsor.entry.amount - 2 * FEE,
-    );
+    let context = vault.append(sponsor.append(TxContext::new()), intent.call(), 0);
+    let context = intent
+        .append_outputs(context, &vault, 1, vault.output.utxo.amount)?
+        .output(ordinary_spk(), None, sponsor.entry.amount - 2 * FEE);
     let bumped = Executed::build(&builder, &context, original.entries.clone())?;
     let fee = |p: &Executed| {
         p.entries.iter().map(|e| e.amount).sum::<u64>()

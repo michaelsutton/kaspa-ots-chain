@@ -14,7 +14,6 @@ state ReceiptState {
 fn native_spend(byte[32] zero) {
     require(tx.version == 1);
     require(OpTxLockTime() == 0);
-    require(OpTxInputSeq(this.activeInputIndex) == (0 as byte[8]));
     require(OpTxSubnetId() == byte[20](zero.slice(0, 20)));
     require(OpTxGas() == 0);
     require(OpTxPayloadLen() == 0);
@@ -25,6 +24,7 @@ actor Vault owns VaultState {
     entry receive() emits next: Vault {
         byte[32] zero = byte[32](guard ^ guard);
         native_spend(zero);
+        require(OpTxInputSeq(this.activeInputIndex) == (0 as byte[8]));
         require(min_receive > 0);
         require(next.value - self.value >= min_receive);
         become next <- self;
@@ -73,14 +73,39 @@ actor Vault owns VaultState {
             }
         }
         require(amount > 0);
-        require(self.value - next.value - amount == allowance);
+        // A final-sequence pay credits every input before this Vault. An Inbox
+        // can verify its inclusion from the transaction without reading our witness.
+        int available = self.value;
+        if (OpTxInputSeq(i) == byte[8](0xffffffffffffffff)) {
+            require(i <= 4);
+            // Input 0 must be unbound, so the bound Vault is at index 1 or later.
+            // Fixed indices keep this four-coin sum small in compiled Silverscript.
+            require(OpInputCovenantId(0) == zero);
+            available = available + tx.inputs[0].value;
+            if (i >= 2) {
+                require(OpInputCovenantId(1) == zero);
+                available = available + tx.inputs[1].value;
+            }
+            if (i >= 3) {
+                require(OpInputCovenantId(2) == zero);
+                available = available + tx.inputs[2].value;
+            }
+            if (i == 4) {
+                require(OpInputCovenantId(3) == zero);
+                available = available + tx.inputs[3].value;
+            }
+        } else {
+            require(OpTxInputSeq(i) == (0 as byte[8]));
+        }
+        require(available - next.value - amount == allowance);
         byte[] intent = byte[](byte[]("KOC2/pay") + id + guard + previous
             + (min_receive as byte[8]) + (amount as byte[8]) + (allowance as byte[8])
             + (mode as byte[1]) + destination);
         byte[32] digest = blake3(byte[](byte[]("KOC2/msg") + salt + intent));
         byte[32] pk = recover_key(digest, proof);
-        if (blake3(byte[](byte[]("KOC1/link") + previous + pk)) != guard) {
-            require(blake3(byte[](byte[]("KOC1/link") + zero + pk)) == guard);
+        byte[] link_domain = byte[]("KOC1/link");
+        if (blake3(byte[](link_domain + previous + pk)) != guard) {
+            require(blake3(byte[](link_domain + zero + pk)) == guard);
         }
         VaultState updated = { guard: previous, min_receive: min_receive };
         become { next <- Vault(updated), receipts <- Receipt[](payout_states) };
@@ -93,6 +118,7 @@ actor Receipt owns ReceiptState {
     entry claim() emits none {
         byte[32] zero = byte[32](destination_hash ^ destination_hash);
         native_spend(zero);
+        require(OpTxInputSeq(this.activeInputIndex) == (0 as byte[8]));
         require(this.activeInputIndex == 0);
         require(tx.inputs.length <= 2);
         if (tx.inputs.length == 2) {

@@ -1,6 +1,9 @@
 //! Regenerate the two-stage payment measurements with
 //! `cargo test --test deposit_inbox ordinary_send_and_sponsored_sweep -- --nocapture`.
 
+#[path = "direct_inbox/cases.rs"]
+mod direct_inbox;
+
 use std::{error::Error, path::Path, sync::OnceLock};
 
 use argent_runtime::{Artifact, EntryCall, InputSigScript, TxBuilder, TxContext, args, state};
@@ -449,6 +452,9 @@ fn a_same_id_receipt_cannot_continue_and_the_vault_pair_keeps_its_position() -> 
         builder.build(&receipt_claim)?,
         std::slice::from_ref(&receipt),
     )?;
+    let mut marked_claim = claim.clone();
+    marked_claim.inputs[0].sequence = u64::MAX;
+    assert!(!accepts(&marked_claim, std::slice::from_ref(&receipt), 0));
     let mut wrong_actor = tx.clone();
     wrong_actor.inputs[1].signature_script = claim.inputs[0].signature_script.clone();
     wrong_actor.outputs[0].script_public_key = receipt.script_public_key.clone();

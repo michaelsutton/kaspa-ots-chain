@@ -239,6 +239,113 @@ fn one_wallet_witness_authorizes_the_same_payment_before_and_after_a_topup() -> 
 }
 
 #[test]
+fn pending_inbox_coins_can_fund_a_payment_the_live_vault_cannot_cover() -> Result<()> {
+    use kaspa_consensus_core::{
+        Hash,
+        tx::{ScriptPublicKey, TransactionOutpoint},
+    };
+    use kaspa_ots_chain::deposit_inbox::Coin;
+
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("signed.json");
+    let vault_id = "77".repeat(32);
+    let receiver_id = "88".repeat(32);
+    let derived = decode(
+        Command::new(env!("CARGO_BIN_EXE_deposit-inbox"))
+            .args(["address", "testnet-10", &vault_id])
+            .output()?,
+    )?;
+    let spk: ScriptPublicKey = serde_json::from_value(derived["script_public_key"].clone())?;
+    let coins: Vec<_> = [0x21, 0x22]
+        .into_iter()
+        .map(|tag| Coin {
+            outpoint: TransactionOutpoint::new(Hash::from_bytes([tag; 32]), 0),
+            utxo: UtxoEntry::new(800_000_000, spk.clone(), 1, false, None),
+        })
+        .collect();
+    let deposits = dir.path().join("deposits.json");
+    let assemble = |mode: &str, coins: &[Coin]| -> Result<Output> {
+        fs::write(&deposits, serde_json::to_vec(coins)?)?;
+        let mut c = Command::new(env!("CARGO_BIN_EXE_receive-vault"));
+        c.arg("--assemble")
+            .arg(&file)
+            .args([&"11".repeat(32), "0", "100000000"]);
+        if mode == "credit" {
+            c.args([
+                &"33".repeat(32),
+                "0",
+                "3000000000",
+                &"ab".repeat(32),
+                "100000000",
+            ]);
+        }
+        Ok(c.arg("--inbox").arg(&deposits).output()?)
+    };
+    for mode in ["direct", "receipt", "credit"] {
+        let wallet = dir.path().join(mode);
+        let info = decode(command("init-v2", &wallet).arg("2").output()?)?;
+        let guard = info["head"].as_str().ok_or("missing head")?;
+        let sign = || {
+            let mut c = command("sign-v2", &wallet);
+            let destination = if mode == "credit" {
+                &receiver_id
+            } else {
+                RECIPIENT
+            };
+            c.args([
+                guard,
+                &vault_id,
+                "100000000",
+                "100000000",
+                "1000000000",
+                "50000000",
+                mode,
+                destination,
+            ]);
+            if mode == "credit" {
+                c.args(["--receiver-min", "100000000"]);
+            }
+            c
+        };
+        refuses(sign().output()?, "positive vault change");
+        let signed = decode(sign().args(["--inbox-total", "1600000000"]).output()?)?;
+        fs::write(&file, serde_json::to_vec(&signed)?)?;
+        let result = decode(assemble(mode, &coins)?)?;
+        let tx: Transaction = serde_json::from_value(result["transaction"].clone())?;
+        assert_eq!(tx.inputs.len(), if mode == "credit" { 4 } else { 3 });
+        assert_eq!(tx.inputs[0].previous_outpoint, coins[0].outpoint);
+        assert_eq!(tx.inputs[1].previous_outpoint, coins[1].outpoint);
+        assert_eq!(tx.inputs[2].sequence, u64::MAX);
+        assert_eq!(tx.outputs[0].value, 650_000_000);
+        assert_eq!(tx.outputs[0].covenant.unwrap().authorizing_input, 2);
+        assert_eq!(result["fee_sompi"], 50_000_000);
+        assert_eq!(result["assumed_utxo"]["amount"], 100_000_000);
+        if mode == "credit" {
+            assert_eq!(
+                tx.inputs[3].previous_outpoint.transaction_id,
+                Hash::from_bytes([0x33; 32])
+            );
+            assert_eq!(tx.outputs[1].value, 4_000_000_000);
+            let binding = tx.outputs[1].covenant.unwrap();
+            assert_eq!(binding.authorizing_input, 3);
+            assert_eq!(binding.covenant_id.to_string(), receiver_id);
+        } else {
+            assert_eq!(tx.outputs[1].value, 1_000_000_000);
+            if mode == "receipt" {
+                assert_eq!(tx.outputs[1].covenant, tx.outputs[0].covenant);
+            } else {
+                assert!(tx.outputs[1].covenant.is_none());
+                refuses(
+                    assemble(mode, &[coins[0].clone(), coins[0].clone()])?,
+                    "distinct outpoints",
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn assembler_rejects_legacy_signed_jobs_even_with_the_current_profile_label() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let wallet = dir.path().join("vault.wallet");

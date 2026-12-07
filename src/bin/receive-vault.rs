@@ -6,7 +6,11 @@ mod assemble;
 #[path = "receive_vault/inbox_demo.rs"]
 mod inbox_demo;
 
-use std::{collections::BTreeMap, error::Error, path::Path};
+use std::{
+    collections::{BTreeMap, HashSet},
+    error::Error,
+    path::Path,
+};
 
 use argent_runtime::{
     Artifact, ArtifactValue, CovenantOutput, EntryCall, InputSigScript, TxBuilder, TxContext, args,
@@ -16,6 +20,7 @@ use kaspa_addresses::{Address, Prefix, Version};
 use kaspa_consensus_core::{
     Hash,
     config::params::MAINNET_PARAMS,
+    constants::MAX_SOMPI,
     hashing::{sighash::SigHashReusedValuesUnsync, sighash_type::SIG_HASH_ALL},
     mass::{MassCalculator, transaction_estimated_serialized_size},
     sign::sign_input,
@@ -26,6 +31,7 @@ use kaspa_consensus_core::{
 };
 use kaspa_ots_chain::{
     advanced::{Mode, Pay},
+    deposit_inbox::{Coin, deposit_script},
     ots::{Signature, SigningKey, Word, link},
     receive_target::ReceiveTarget,
 };
@@ -102,14 +108,19 @@ impl Vault {
         state! { guard: self.guard, min_receive: self.min_receive }
     }
 
-    fn append<'a>(&self, context: TxContext<'a>, call: EntryCall<'a>) -> TxContext<'a> {
+    fn append<'a>(
+        &self,
+        context: TxContext<'a>,
+        call: EntryCall<'a>,
+        sequence: u64,
+    ) -> TxContext<'a> {
         context.actor_input(
             VAULT,
             self.state(),
             call,
             self.output.outpoint,
             self.output.utxo.clone(),
-            0,
+            sequence,
         )
     }
 
@@ -146,7 +157,23 @@ impl Executed {
         context: &TxContext<'_>,
         entries: Vec<UtxoEntry>,
     ) -> Result<Self> {
+        entries
+            .iter()
+            .try_fold(0u64, |total, entry| {
+                total
+                    .checked_add(entry.amount)
+                    .filter(|&sum| entry.amount > 0 && sum <= MAX_SOMPI)
+            })
+            .ok_or("input amounts must be positive and within the Kaspa supply")?;
         let mut tx = builder.build(context)?;
+        let mut outpoints = HashSet::new();
+        if !tx
+            .inputs
+            .iter()
+            .all(|input| outpoints.insert(input.previous_outpoint))
+        {
+            return Err("transaction inputs must have distinct outpoints".into());
+        }
         let calc = MassCalculator::new_with_consensus_params(&MAINNET_PARAMS);
         let populated = PopulatedTransaction::new(&tx, entries.clone());
         let storage = calc
@@ -332,12 +359,10 @@ impl Intent {
         context: TxContext<'a>,
         vault: &Vault,
         active: u16,
+        available: u64,
     ) -> Result<TxContext<'a>> {
         let binding = CovenantBinding::new(active, vault.output.covenant_id);
-        let change = vault
-            .output
-            .utxo
-            .amount
+        let change = available
             .checked_sub(self.fields.payment)
             .and_then(|v| v.checked_sub(self.fields.allowance))
             .ok_or("insufficient vault balance")?;
@@ -374,6 +399,7 @@ struct Leg<'a> {
     sender: &'a Vault,
     intent: &'a Intent,
     receiver: Option<&'a Vault>,
+    inbox: &'a [Coin],
 }
 
 impl<'a> Leg<'a> {
@@ -382,6 +408,7 @@ impl<'a> Leg<'a> {
             sender,
             intent,
             receiver: None,
+            inbox: &[],
         }
     }
     fn credit(sender: &'a Vault, intent: &'a Intent, receiver: &'a Vault) -> Self {
@@ -389,12 +416,13 @@ impl<'a> Leg<'a> {
             sender,
             intent,
             receiver: Some(receiver),
+            inbox: &[],
         }
     }
 }
 
-/// An optional sponsor occupies input zero. Each credit leg places its receiver
-/// immediately after its sender, so no other sender can claim that same credit.
+/// An Inbox-funded first leg consumes the deposit prefix before its sender.
+/// Put the sponsor last in that case. Each credit receiver follows its sender.
 fn build_batch(
     builder: &TxBuilder<'_>,
     payments: &[Leg<'_>],
@@ -402,7 +430,8 @@ fn build_batch(
 ) -> Result<Executed> {
     let mut context = TxContext::new();
     let mut entries = Vec::new();
-    if let Some(sponsor) = sponsor {
+    let inbox_funded = payments.first().is_some_and(|leg| !leg.inbox.is_empty());
+    if let Some(sponsor) = sponsor.filter(|_| !inbox_funded) {
         context = sponsor.append(context);
         entries.push(sponsor.entry.clone());
     }
@@ -410,21 +439,55 @@ fn build_batch(
         sender,
         intent,
         receiver,
+        inbox,
     } in payments
     {
         if (intent.fields.mode == Mode::Credit) != receiver.is_some() {
             return Err("credit needs an adjacent receiver vault".into());
         }
+        let mut available = sender.output.utxo.amount;
+        let sequence = if inbox.is_empty() {
+            0
+        } else {
+            if !entries.is_empty() || inbox.len() > 4 {
+                return Err("one to four Inbox inputs must form the transaction prefix".into());
+            }
+            let vault_id = sender.output.covenant_id;
+            let expected = deposit_script(builder, vault_id)?;
+            for coin in *inbox {
+                if coin.utxo.covenant_id.is_some() || coin.utxo.script_public_key != expected {
+                    return Err("expected an unbound deposit to the sender's Inbox address".into());
+                }
+                available = available
+                    .checked_add(coin.utxo.amount)
+                    .filter(|sum| coin.utxo.amount > 0 && *sum <= MAX_SOMPI)
+                    .ok_or("invalid Inbox amount or combined balance")?;
+                context = context.unbound_actor_input(
+                    "deposit_inbox::Inbox",
+                    state! { vault_id: vault_id.as_bytes() },
+                    EntryCall::new("spend").args(args![inbox.len() as i64]),
+                    coin.outpoint,
+                    coin.utxo.clone(),
+                    0,
+                );
+                entries.push(coin.utxo.clone());
+            }
+            u64::MAX
+        };
         let active = u16::try_from(entries.len())?;
-        context = sender.append(context, intent.call());
+        context = sender.append(context, intent.call(), sequence);
         entries.push(sender.output.utxo.clone());
-        context = intent.append_outputs(context, sender, active)?;
+        context = intent.append_outputs(context, sender, active, available)?;
         if let Some(receiver) = receiver {
             context = receiver.append_receive(builder, context, intent.fields.payment)?;
             entries.push(receiver.output.utxo.clone());
         }
     }
     if let Some(sponsor) = sponsor {
+        if inbox_funded {
+            context = sponsor.append(context);
+            entries.push(sponsor.entry.clone());
+        }
         context = context.output(
             ordinary_spk(),
             None,

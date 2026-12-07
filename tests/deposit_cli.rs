@@ -28,11 +28,11 @@ fn published_inbox_address_vector_survives_compiler_and_sdk_updates() -> Result<
     let info = inbox(&["address", "testnet-10", &id])?;
     assert_eq!(
         info["address"],
-        "kaspatest:pp0j0u55jnafu30s8qzk7gzxsn4rlrqg0useerp97vmgpa0pj8mhz763y8alt"
+        "kaspatest:pzrfmwpfc6yl2elhzxz6ux4c8setck4j50helmsjygyaxaczs5ew2wnla5l4p"
     );
     assert_eq!(
         info["script_public_key"],
-        "0000aa205f27f29494fa9e45f038056f204684ea3f8c087f219c8c25f33680f5e191f77187"
+        "0000aa20869db829c689f567f71185ae1ab83c32bc5ab2a3ef9fee122209d377028532e587"
     );
     assert!(inbox(&["address", "testnet-10", &"00".repeat(32)]).is_err());
     Ok(())

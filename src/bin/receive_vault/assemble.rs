@@ -1,11 +1,10 @@
 //! Offline assembly from a journaled KOC2 intent and observed UTXO metadata.
 
 use super::*;
-use kaspa_consensus_core::constants::MAX_SOMPI;
-use kaspa_ots_chain::ots::KOC2_MESSAGE_DOMAIN;
+use kaspa_ots_chain::{deposit_inbox::deposit_builder, ots::KOC2_MESSAGE_DOMAIN};
 use serde::Deserialize;
 
-pub(super) const USAGE: &str = "receive-vault [--inbox-demo [--request-out FILE] | --assemble SIGNED_JSON TXID INDEX CURRENT_VALUE [RECEIVER_TXID RECEIVER_INDEX RECEIVER_VALUE RECEIVER_GUARD RECEIVER_MIN_RECEIVE]]";
+pub(super) const USAGE: &str = "receive-vault [--inbox-demo [--request-out FILE] | --assemble SIGNED_JSON TXID INDEX CURRENT_VALUE [RECEIVER_TXID RECEIVER_INDEX RECEIVER_VALUE RECEIVER_GUARD RECEIVER_MIN_RECEIVE] [--inbox COINS.json]]";
 
 #[derive(Deserialize)]
 struct WalletSignature {
@@ -111,6 +110,18 @@ fn observed_vault(
 }
 
 pub(super) fn run(args: &[String]) -> Result<()> {
+    let (args, inbox): (_, Vec<Coin>) = match args {
+        [fields @ .., flag, path] if flag == "--inbox" => {
+            let json = std::fs::read(path)?;
+            let coins: Vec<Coin> =
+                serde_json::from_slice(json.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&json))?;
+            if !(1..=4).contains(&coins.len()) {
+                return Err("--inbox requires a JSON array of one to four Inbox coins".into());
+            }
+            (fields, coins)
+        }
+        _ => (args, Vec::new()),
+    };
     if args.len() != 4 && args.len() != 9 {
         return Err(USAGE.into());
     }
@@ -120,9 +131,21 @@ pub(super) fn run(args: &[String]) -> Result<()> {
     let intent = signed.intent()?;
     // Concurrent assemblers must not read each other's partially written artifacts.
     let scratch = tempfile::tempdir()?;
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("contracts/receive_vault.ag");
-    let artifact = argent::build_file(source, scratch.path())?;
-    let builder = TxBuilder::new(&artifact)?;
+    let contracts = Path::new(env!("CARGO_MANIFEST_DIR")).join("contracts");
+    let artifact = argent::build_file(
+        contracts.join("receive_vault.ag"),
+        scratch.path().join("vault"),
+    )?;
+    let inbox_artifact;
+    let builder = if inbox.is_empty() {
+        TxBuilder::new(&artifact)?
+    } else {
+        inbox_artifact = argent::build_file(
+            contracts.join("deposit_inbox.ag"),
+            scratch.path().join("inbox"),
+        )?;
+        deposit_builder(&artifact, &inbox_artifact)?
+    };
     let sender = observed_vault(
         &builder,
         &args[1..4],
@@ -130,7 +153,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         intent.fields.guard,
         intent.fields.min_receive,
     )?;
-    let tx = if intent.fields.mode == Mode::Credit {
+    let receiver = if intent.fields.mode == Mode::Credit {
         if args.len() != 9 {
             return Err("credit additionally requires the current receiver outpoint, balance, guard and threshold".into());
         }
@@ -147,23 +170,31 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         if sender.output.utxo.amount + receiver.output.utxo.amount > MAX_SOMPI {
             return Err("combined observed balances exceed Kaspa supply".into());
         }
-        build_batch(&builder, &[Leg::credit(&sender, &intent, &receiver)], None)?
+        Some(receiver)
     } else {
         if args.len() != 4 {
             return Err(
                 "direct and receipt payments take only the sender outpoint and balance".into(),
             );
         }
-        build_batch(&builder, &[Leg::payment(&sender, &intent)], None)?
+        None
     };
+    let leg = Leg {
+        sender: &sender,
+        intent: &intent,
+        receiver: receiver.as_ref(),
+        inbox: &inbox,
+    };
+    let tx = build_batch(&builder, &[leg], None)?;
+    let vault_input = inbox.len();
     let calc = MassCalculator::new_with_consensus_params(&MAINNET_PARAMS);
     let masses = calc.calc_non_contextual_masses(&tx.tx);
     let floor = masses.normalized_max(&MAINNET_PARAMS.block_mass_limits.cofactors()) * 100;
     serde_json::to_writer(
         std::io::stdout().lock(),
         &serde_json::json!({
-            "txid": tx.tx.id().to_string(), "assumed_utxo": tx.entries[0], "assumed_inputs": tx.entries,
-            "script_units": tx.units[0], "input_script_units": tx.units, "fee_sompi": intent.fields.allowance,
+            "txid": tx.tx.id().to_string(), "assumed_utxo": tx.entries[vault_input], "assumed_inputs": tx.entries,
+            "script_units": tx.units[vault_input], "input_script_units": tx.units, "fee_sompi": intent.fields.allowance,
             "default_relay_fee_floor_sompi": floor, "transaction": tx.tx,
         }),
     )?;

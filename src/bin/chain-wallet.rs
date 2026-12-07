@@ -46,8 +46,8 @@ chain-wallet init FILE SLOTS
 chain-wallet init-v2 FILE SLOTS
 chain-wallet inspect FILE [CURRENT_GUARD]
 chain-wallet sign FILE CURRENT_GUARD TXID INDEX INPUT_SOMPI CHANGE_SOMPI PAYMENT_SOMPI SPK_HEX [ROLLOVER_HEAD]
-chain-wallet sign-v2 FILE CURRENT_GUARD COVENANT_ID MIN_RECEIVE LIVE_BALANCE PAYMENT ALLOWANCE direct|receipt TARGET_SPK [ROLLOVER_HEAD]
-chain-wallet sign-v2 FILE CURRENT_GUARD COVENANT_ID MIN_RECEIVE LIVE_BALANCE PAYMENT ALLOWANCE credit RECEIVER_ID [ROLLOVER_HEAD] --receiver-min SOMPI";
+chain-wallet sign-v2 FILE CURRENT_GUARD COVENANT_ID MIN_RECEIVE LIVE_BALANCE PAYMENT ALLOWANCE direct|receipt TARGET_SPK [ROLLOVER_HEAD] [--inbox-total SOMPI]
+chain-wallet sign-v2 FILE CURRENT_GUARD COVENANT_ID MIN_RECEIVE LIVE_BALANCE PAYMENT ALLOWANCE credit RECEIVER_ID [ROLLOVER_HEAD] --receiver-min SOMPI [--inbox-total SOMPI]";
 
 fn word(s: &str) -> Result<Word> {
     let mut bytes = ZERO;
@@ -323,6 +323,7 @@ impl Wallet {
         &mut self,
         args: &[String],
         receiver_min: Option<u64>,
+        inbox_total: u64,
     ) -> Result<serde_json::Value> {
         self.require_profile(Profile::Receive)?;
         let guard = word(&args[0])?;
@@ -362,13 +363,16 @@ impl Wallet {
             }
             _ => {}
         }
-        // A borrow can replace the outpoint and increase the balance. The
-        // journal binds only the stable authorization the contract verifies.
-        if live_balance > MAX_SOMPI
-            || pay
-                .payment
-                .checked_add(pay.allowance)
-                .is_none_or(|debit| debit >= live_balance)
+        // The observed vault and selected Inbox balances are a funding
+        // preflight. Neither affects the intent reserved in the journal.
+        let available = live_balance
+            .checked_add(inbox_total)
+            .filter(|&total| live_balance > 0 && total <= MAX_SOMPI)
+            .ok_or("observed vault and Inbox balances exceed the valid range")?;
+        if pay
+            .payment
+            .checked_add(pay.allowance)
+            .is_none_or(|debit| debit >= available)
         {
             return Err(
                 "observed balance must fund the debit and leave positive vault change".into(),
@@ -402,16 +406,33 @@ fn run() -> Result<serde_json::Value> {
             Wallet::open(Path::new(path))?.sign(fields)
         }
         [cmd, path, fields @ ..] if cmd == "sign-v2" => {
-            let (fields, receiver_min) = match fields {
-                [fields @ .., flag, amount] if flag == "--receiver-min" => {
-                    (fields, Some(amount.parse()?))
-                }
-                fields => (fields, None),
-            };
+            let first_flag = fields
+                .iter()
+                .position(|field| field.starts_with("--"))
+                .unwrap_or(fields.len());
+            let (fields, options) = fields.split_at(first_flag);
             if !(8..=9).contains(&fields.len()) {
                 return Err(USAGE.into());
             }
-            Wallet::open(Path::new(path))?.sign_receive_payment(fields, receiver_min)
+            let mut receiver_min = None;
+            let mut inbox_total = None;
+            for option in options.chunks(2) {
+                let [flag, amount] = option else {
+                    return Err(USAGE.into());
+                };
+                match flag.as_str() {
+                    "--receiver-min" if receiver_min.is_none() => {
+                        receiver_min = Some(amount.parse()?)
+                    }
+                    "--inbox-total" if inbox_total.is_none() => inbox_total = Some(amount.parse()?),
+                    _ => return Err(USAGE.into()),
+                }
+            }
+            Wallet::open(Path::new(path))?.sign_receive_payment(
+                fields,
+                receiver_min,
+                inbox_total.unwrap_or(0),
+            )
         }
         _ => Err(USAGE.into()),
     }

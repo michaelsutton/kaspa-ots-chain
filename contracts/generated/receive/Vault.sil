@@ -19,7 +19,6 @@ contract Vault(byte[32] gen__init_receipt_template, byte[32] init_guard, int ini
     function native_spend(byte[32] gen__glob_zero) {
         require(tx.version == 1);
         require(OpTxLockTime() == 0);
-        require(OpTxInputSeq(this.activeInputIndex) == 0 as byte[8]);
         require(OpTxSubnetId() == byte[20](gen__glob_zero.slice(0, 20)));
         require(OpTxGas() == 0);
         require(OpTxPayloadLen() == 0);
@@ -88,6 +87,7 @@ contract Vault(byte[32] gen__init_receipt_template, byte[32] init_guard, int ini
         int gen__next_output_idx = OpAuthOutputIdx(this.activeInputIndex, 0);
         byte[32] zero = byte[32](guard ^ guard);
         native_spend(zero);
+        require(OpTxInputSeq(this.activeInputIndex) == 0 as byte[8]);
         require(min_receive > 0);
         require(tx.outputs[gen__next_output_idx].value - tx.inputs[this.activeInputIndex].value >= min_receive);
         require(tx.outputs[gen__next_output_idx].scriptPubKey == tx.inputs[this.activeInputIndex].scriptPubKey);
@@ -135,12 +135,33 @@ contract Vault(byte[32] gen__init_receipt_template, byte[32] init_guard, int ini
             }
         }
         require(amount > 0);
-        require(tx.inputs[this.activeInputIndex].value - tx.outputs[gen__next_output_idx].value - amount == allowance);
+        int available = tx.inputs[this.activeInputIndex].value;
+        if (OpTxInputSeq(i) == byte[8](0xffffffffffffffff)) {
+            require(i <= 4);
+            require(OpInputCovenantId(0) == zero);
+            available = available + tx.inputs[0].value;
+            if (i >= 2) {
+                require(OpInputCovenantId(1) == zero);
+                available = available + tx.inputs[1].value;
+            }
+            if (i >= 3) {
+                require(OpInputCovenantId(2) == zero);
+                available = available + tx.inputs[2].value;
+            }
+            if (i == 4) {
+                require(OpInputCovenantId(3) == zero);
+                available = available + tx.inputs[3].value;
+            }
+        } else {
+            require(OpTxInputSeq(i) == 0 as byte[8]);
+        }
+        require(available - tx.outputs[gen__next_output_idx].value - amount == allowance);
         byte[] intent = byte[](byte[]("KOC2/pay") + id + guard + previous + min_receive as byte[8] + amount as byte[8] + allowance as byte[8] + mode as byte[1] + destination);
         byte[32] digest = blake3(byte[](byte[]("KOC2/msg") + salt + intent));
         byte[32] pk = recover_key(digest, proof);
-        if (blake3(byte[](byte[]("KOC1/link") + previous + pk)) != guard) {
-            require(blake3(byte[](byte[]("KOC1/link") + zero + pk)) == guard);
+        byte[] link_domain = byte[]("KOC1/link");
+        if (blake3(byte[](link_domain + previous + pk)) != guard) {
+            require(blake3(byte[](link_domain + zero + pk)) == guard);
         }
         VaultState updated = VaultState {guard: previous, min_receive: min_receive};
         State gen__0_route_physical_next = State {gen__receipt_template: gen__receipt_template, guard: updated.guard, min_receive: updated.min_receive};

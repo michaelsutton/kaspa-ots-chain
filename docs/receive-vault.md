@@ -2,7 +2,7 @@
 
 Alice can put her KAS in one UTXO, give Bob its public receive details and go offline. Bob spends that UTXO together with his own funds. Alice's covenant lets him replace it once, with the exact same script and at least her chosen minimum increase in KAS. When Alice pays someone, she authorizes an exact debit with one hash-based signature and changes her guard. Key consumption follows outgoing payments.
 
-For an ordinary wallet, Alice shares the **deposit inbox address**. Bob sends a conventional payment. Later, any sweeper can fold that output into Alice's latest Vault using the same borrowed-receive entry described here. This adds a second transaction and lets independent payers send to the address without racing for Alice's current outpoint. [Stable deposit address](deposit-inbox.md)
+For an ordinary wallet, Alice shares the **deposit inbox address**. Bob sends a conventional payment. Alice can use that coin directly in an outgoing payment. A sweeper can also fold it into her latest Vault through the borrowed-receive entry. Independent payers can send to the address without racing for Alice’s current outpoint. [Stable deposit address](deposit-inbox.md)
 
 ```text
                         Alice's live Vault
@@ -25,6 +25,7 @@ These are two alternatives starting at the same outpoint. If Bob's deposit confi
 entry receive() emits next: Vault {
     byte[32] zero = byte[32](guard ^ guard);
     native_spend(zero);
+    require(OpTxInputSeq(this.activeInputIndex) == (0 as byte[8]));
     require(min_receive > 0);
     require(next.value - self.value >= min_receive);
     become next <- self;
@@ -40,7 +41,7 @@ The public receive details are the authenticated covenant ID, current UTXO and t
 Every pay has one positive continuing Vault. Its balance is determined by an exact local equation, checked on chain in sompi.
 
 ```text
-old vault value = new vault value + authorized payment + authorized allowance
+old vault value + selected inbox inputs = new vault value + authorized payment + authorized allowance
 ```
 
 | Route | Signed destination | Where the amount goes |
@@ -94,20 +95,24 @@ The receive threshold stays fixed and puts a real KAS cost on outpoint churn. Mu
 
 Revision `eea0298` used different BLAKE3 domain tags. A funded vault from that revision commits to its original redeem script. Use that revision and its up-to-date signing journal for outgoing payments, and its sweeper for deposits pending at its Inbox. A fresh vault gets its own signing journal, covenant ID and deposit address. [Signing journal and recovery](wallet.md)
 
+Revision `1ceab42` uses the current signing transcript and the earlier sweep-only Inbox. A vault funded with those scripts still needs that revision for spends and sweeps. Direct Inbox funding requires the new Vault and Inbox scripts from genesis.
+
 ## What fits in a block
 
-For the demo's 1 KAS receive minimum, the compiled Vault is **7,073 bytes**, up **487 bytes (7.4%)** from KOC1's 6,586. Its separate Receipt is 135 bytes. Both sizes are instantiated scripts. The receive branch skips the 480 signature-chain hashes, but every P2SH spend still carries the Vault's entire redeem script. A bilateral credit carries one copy for each vault.
+For the demo's 1 KAS receive minimum, the compiled Vault is **7,157 bytes**, up **84 bytes** from the sweep-only KOC2 Vault. Its separate Receipt is 135 bytes and the Inbox is 167 bytes. These are instantiated scripts. The receive branch skips the 480 signature-chain hashes, but every P2SH spend still carries the Vault's entire redeem script. A bilateral credit carries one copy for each vault.
 
 | Measured transaction | Estimated tx bytes | Compute mass | Transient mass | Storage mass | Txs/block |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Ordinary donor tops up Vault | 7,436 | 8,906 | 29,744 | 0 | 33 |
-| Vault pays ordinary SPK, self-paid fee | 9,530 | 12,060 | 38,120 | 1,011 | 26 |
-| Vault pays ordinary SPK, separate sponsor and sponsor change | 9,698 | 13,588 | 38,792 | 1,836 | 25 |
-| Vault credits another Vault, separate sponsor | 16,864 | 20,864 | 67,456 | 830 | 14 |
-| Two vaults batch a Receipt and a Direct payment, separate sponsor | 19,268 | 25,698 | 77,072 | 5,862 | 12 |
+| Ordinary donor tops up Vault | 7,520 | 8,990 | 30,080 | 0 | 33 |
+| Vault pays ordinary SPK, self-paid fee | 9,614 | 12,144 | 38,456 | 1,011 | 26 |
+| Vault pays ordinary SPK with two Inbox deposits, self-paid fee | 10,071 | 12,601 | 40,284 | 2,272 | 24 |
+| Sponsored sweep of one Inbox deposit into Vault | 7,800 | 9,630 | 31,200 | 0 | 32 |
+| Vault pays ordinary SPK, separate sponsor and sponsor change | 9,782 | 13,672 | 39,128 | 1,836 | 25 |
+| Vault credits another Vault, separate sponsor | 17,032 | 21,032 | 68,128 | 830 | 14 |
+| Two vaults batch a Receipt and a Direct payment, separate sponsor | 19,436 | 25,866 | 77,744 | 5,862 | 12 |
 | Receipt delivers its full value, separate sponsor | 514 | 2,234 | 2,056 | 0 | 223 |
 
-The first row takes 14,581 VM units on the receiving vault and 100,001 on the ordinary donor input. The bilateral credit takes 183,197 on the paying Vault, 14,590 on the receiving Vault and 100,001 on the sponsor. Changing fixture states and amounts can change script sizes, executed units and storage mass. All rows use native v1 transactions.
+The first row takes 14,749 VM units on the receiving Vault and 100,001 on the ordinary donor input. The two-deposit payment takes 680 and 683 on the Inbox inputs and 183,121 on the paying Vault. The bilateral credit takes 183,693 on the paying Vault, 14,758 on the receiving Vault and 100,001 on the sponsor. Changing fixture states and amounts can change script sizes, executed units and storage mass. All rows use native v1 transactions. [Inbox VM fixtures](../tests/deposit_inbox.rs)
 
 Capacity is the smallest integer quotient across the pinned network's compute, transient and storage limits (500,000, 1,000,000 and 500,000 respectively). A zero-mass dimension places no limit on that row. Coinbase contributes zero to these dimensions. The figures assume a block otherwise empty of ordinary transactions and independent live input sets. At 10 blocks/s the mass-only capacities for direct self-paid payments and sponsored bilateral credits correspond to 260 and 140 transactions/s respectively. Payments contending for one recipient's outpoint do not have that parallelism. [Reproduce the mass calculation](../src/bin/receive-vault.rs)
 

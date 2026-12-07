@@ -1,6 +1,6 @@
 # Kaspa OTS Chain — 26 post-quantum vault payments per block
 
-**Kaspa One-Time Signature Chain** (KOC) authorizes native KAS payments with a 2,080-byte hash-based signature. The receive vault’s **7,073-byte redeem script** verifies the signature and keeps the change under the next signing key. In the benchmark, a self-funded payment to an ordinary Kaspa address takes an estimated 9,530 bytes. The block count assumes the measured amounts, independent vaults and an otherwise empty block. [Receive-vault measurements](docs/receive-vault.md#what-fits-in-a-block)
+**Kaspa One-Time Signature Chain** (KOC) authorizes native KAS payments with a 2,080-byte hash-based signature. The receive vault’s **7,157-byte redeem script** verifies the signature and keeps the change under the next signing key. In the benchmark, a self-funded payment from the Vault to an ordinary Kaspa address takes an estimated 9,614 bytes. The block count assumes the measured amounts, independent vaults and an otherwise empty block. [Receive-vault measurements](docs/receive-vault.md#what-fits-in-a-block)
 
 **Experimental.** For one honestly generated key used to sign at most one payment, forging a different payment with a quantum computer would yield an attack on BLAKE3’s keyed mode, collision resistance, or one-wayness on iterated hash chains. The exact covenant scripts, their compiled behavior and the wallet’s enforcement of one-time use still need independent audit. All measurements come from local execution in Rusty Kaspa’s VM. [Security argument and assumptions](docs/cryptography.md#reduction-to-blake3)
 
@@ -28,14 +28,14 @@ The 2,080-byte signature consists of 64 chain values and a 32-byte salt. The nex
 
 **KOC2** is the receive vault. It uses the same signature as KOC1 and signs a payment intent tied to the vault’s covenant ID and current guard. Someone can deposit by spending the live vault UTXO and recreating it with the same locking script and a higher balance. The owner keeps the current signing key. If a deposit confirms before an outgoing payment, the owner can still use the same signed intent at the new outpoint. [Receive contract and transaction diagrams](docs/receive-vault.md)
 
-An ordinary wallet can also pay a reusable Kaspa address. The payment waits in the Inbox until a sponsor sweeps its full value into the live vault. The address stays valid across owner key rotations.
+An ordinary wallet can also pay a reusable Kaspa address. Up to four deposits to the Inbox can fund the owner's next payment directly. All change returns to the rotating Vault. Anyone can still sweep a deposit into the live Vault, and the address stays valid across owner key rotations.
 
 ```text
-Ordinary wallet       -> reusable Inbox address -> sponsored sweep -> live vault
+Ordinary wallet       -> reusable Inbox address -> owner's payment or sponsored sweep
 Covenant-aware wallet -> deposit directly into the live vault
 ```
 
-In an otherwise empty block, the measured KOC2 transactions fit **26 self-funded outgoing payments**, **32 sponsored Inbox sweeps**, or **14 sponsored vault-to-vault credits**. Each figure assumes the example amounts and independent vault inputs. [Block mass and payment capacity](docs/receive-vault.md#what-fits-in-a-block) · [Inbox measurements and wallet workflow](docs/deposit-inbox.md)
+In an otherwise empty block, the measured KOC2 transactions fit **26 payments funded from the Vault alone**, **24 payments spending two Inbox deposits apiece**, **32 sponsored Inbox sweeps**, or **14 sponsored vault-to-vault credits**. Each figure assumes the example amounts and independent vault inputs. [Block mass and payment capacity](docs/receive-vault.md#what-fits-in-a-block) · [Inbox measurements and wallet workflow](docs/deposit-inbox.md)
 
 ## Run it
 
