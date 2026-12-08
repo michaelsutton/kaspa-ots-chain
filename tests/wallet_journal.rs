@@ -105,6 +105,7 @@ fn racing_processes_bind_one_transcript_and_replay_only_that_witness() {
     );
 
     let last = witness["previous"].as_str().unwrap();
+    let vault_salt = witness["vault_salt"].as_str().unwrap();
     assert!(
         !wallet
             .sign(last, "10000")
@@ -113,21 +114,25 @@ fn racing_processes_bind_one_transcript_and_replay_only_that_witness() {
             .status
             .success()
     );
-    assert!(
-        !wallet
-            .sign(last, "10000")
-            .arg(&head)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    let next_wallet = Fixture::new();
-    let replacement = next_wallet.init(2);
+    let next = Fixture::new();
+    let fresh = json(next.cmd("init").args(["2", vault_salt]).output().unwrap());
+    let replacement = fresh["head"].as_str().unwrap();
+    // This wallet's own head, then a fresh head without this wallet's vault salt.
+    for refused in [&*format!("{vault_salt}{head}"), replacement] {
+        assert!(
+            !wallet
+                .sign(last, "10000")
+                .arg(refused)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    }
     let rotated = json(
         wallet
             .sign(last, "10000")
-            .arg(&replacement)
+            .arg(format!("{vault_salt}{replacement}"))
             .output()
             .unwrap(),
     );

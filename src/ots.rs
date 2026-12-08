@@ -2,6 +2,8 @@
 //! The security assumptions and exact encodings are in `docs/cryptography.md`.
 
 pub type Word = [u8; 32];
+/// Public per-vault bytes in every link, so one preimage guess fits one vault only.
+pub type VaultSalt = [u8; 16];
 
 pub const CHAINS: usize = 64;
 pub const TARGET_SUM: u16 = 480;
@@ -18,7 +20,7 @@ pub struct SigningKey {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Signature {
-    pub salt: Word,
+    pub sig_salt: Word,
     pub proof: Vec<u8>,
 }
 
@@ -37,10 +39,10 @@ fn chain(mut state: Word, steps: u8) -> Word {
     state
 }
 
-fn challenge(domain: &[u8], salt: &Word, transcript: &[u8]) -> [u8; CHAINS] {
+fn challenge(domain: &[u8], sig_salt: &Word, transcript: &[u8]) -> [u8; CHAINS] {
     let mut hasher = blake3::Hasher::new();
     hasher.update(domain);
-    hasher.update(salt);
+    hasher.update(sig_salt);
     hasher.update(transcript);
     let digest = hasher.finalize();
     let mut digits = [0; CHAINS];
@@ -92,14 +94,14 @@ impl SigningKey {
     fn sign_in_domain(self, domain: &[u8], transcript: &[u8]) -> Signature {
         let nonce_key = keyed_hash(&self.seed, &[b"KOC1/nonce", transcript]);
         for attempt in 0..=u64::MAX {
-            let salt = keyed_hash(&nonce_key, &[b"KOC1/trial", &attempt.to_le_bytes()]);
-            let digits = challenge(domain, &salt, transcript);
+            let sig_salt = keyed_hash(&nonce_key, &[b"KOC1/trial", &attempt.to_le_bytes()]);
+            let digits = challenge(domain, &sig_salt, transcript);
             if valid_sum(&digits) {
                 let mut proof = Vec::with_capacity(PROOF_BYTES);
                 for (index, digit) in digits.into_iter().enumerate() {
                     proof.extend_from_slice(&chain(self.start(index as u8), digit));
                 }
-                return Signature { salt, proof };
+                return Signature { sig_salt, proof };
             }
         }
         panic!("exhausted all 2^64 fixed-sum signature nonce trials");
@@ -107,9 +109,10 @@ impl SigningKey {
 }
 
 /// Authenticate this one-time public key and its predecessor guard together.
-pub fn link(previous: Word, pk: Word) -> Word {
+pub fn link(vault_salt: VaultSalt, previous: Word, pk: Word) -> Word {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"KOC1/link");
+    hasher.update(&vault_salt);
     hasher.update(&previous);
     hasher.update(&pk);
     *hasher.finalize().as_bytes()
@@ -127,7 +130,7 @@ fn verify_in_domain(domain: &[u8], pk: Word, transcript: &[u8], sig: &Signature)
     if sig.proof.len() != PROOF_BYTES {
         return false;
     }
-    let digits = challenge(domain, &sig.salt, transcript);
+    let digits = challenge(domain, &sig.sig_salt, transcript);
     if !valid_sum(&digits) {
         return false;
     }
@@ -165,20 +168,21 @@ mod tests {
         assert_eq!(SigningKey::from_seed(seed).public_key(), pk);
         assert_eq!(expected["public_key"], hex::encode(pk));
         assert_eq!(expected["predecessor"], hex::encode(previous));
-        assert_eq!(expected["guard"], hex::encode(link(previous, pk)));
+        let guard = link([0x4c; 16], previous, pk);
+        assert_eq!(expected["guard"], hex::encode(guard));
         assert_eq!(expected["transcript"], hex::encode(transcript));
-        assert_eq!(expected["salt"], hex::encode(sig.salt));
+        assert_eq!(expected["sig_salt"], hex::encode(sig.sig_salt));
         assert_eq!(
             expected["blake3_proof"],
             blake3::hash(&sig.proof).to_string()
         );
         assert_eq!(sig.proof.len(), PROOF_BYTES);
-        let bytes = [sig.salt.as_slice(), &sig.proof].concat();
+        let bytes = [sig.sig_salt.as_slice(), &sig.proof].concat();
         assert_eq!(expected["signature"], hex::encode(bytes));
         let message_digest = blake3::Hasher::new()
             .update(profile.as_bytes())
             .update(b"/msg")
-            .update(&sig.salt)
+            .update(&sig.sig_salt)
             .update(transcript)
             .finalize();
         assert_eq!(expected["message_digest"], message_digest.to_string());
@@ -200,7 +204,7 @@ mod tests {
         let previous = [0xa5; 32];
         let pay = Pay {
             covenant_id: [0x11; 32],
-            guard: link(previous, pk),
+            guard: link([0x4c; 16], previous, pk),
             previous,
             min_receive: 100_000_000,
             payment: 300_000_000,
@@ -223,7 +227,7 @@ mod tests {
         assert!(!verify(changed_pk, transcript, &sig));
         assert!(!verify(pk, b"another transcript", &sig));
         let mut changed = sig.clone();
-        changed.salt[7] ^= 1;
+        changed.sig_salt[7] ^= 1;
         assert!(!verify(pk, transcript, &changed));
         let mut changed = sig.clone();
         changed.proof[1535] ^= 1;
@@ -239,14 +243,14 @@ mod tests {
     fn endpoint_recovery_alone_cannot_authorize_an_off_sum_digest() {
         let key = SigningKey::from_seed([7; 32]);
         let pk = key.public_key();
-        let salt = [0; 32];
+        let sig_salt = [0; 32];
         let transcript = b"off-sum test";
-        let digits = challenge(b"KOC1/msg", &salt, transcript);
+        let digits = challenge(b"KOC1/msg", &sig_salt, transcript);
         assert!(!valid_sum(&digits));
         let mut proof = Vec::new();
         for (i, digit) in digits.into_iter().enumerate() {
             proof.extend_from_slice(&chain(key.start(i as u8), digit));
         }
-        assert!(!verify(pk, transcript, &Signature { salt, proof }));
+        assert!(!verify(pk, transcript, &Signature { sig_salt, proof }));
     }
 }

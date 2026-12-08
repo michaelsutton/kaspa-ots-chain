@@ -4,7 +4,7 @@ One authorized payment consumes one native v1 Kaspa covenant input. Output 0 is 
 
 ## Signed bytes
 
-The message challenge is `BLAKE3("KOC1/msg" || salt || T)`. The 32-byte salt is part of the signature. The contract builds `T` from introspection and its checked successor state. The wallet constructs the following byte sequence with no markers between fields.
+The message challenge is `BLAKE3("KOC1/msg" || sig_salt || T)`. The 32-byte `sig_salt` is part of the signature. The contract builds `T` from introspection and its checked successor state. The wallet constructs the following byte sequence with no markers between fields.
 
 | Offset | Length | Field |
 | ---: | ---: | --- |
@@ -26,8 +26,8 @@ Input witness bytes, v1 compute budget and storage mass are outside the signatur
 
 ## Sequential authority and renewal
 
-For a key with public commitment `P` and predecessor `C`, the stored guard is `BLAKE3("KOC1/link" || C || P)`. Verification reconstructs `P` from the signature. An ordinary spend supplies `C`, signs it, and installs it in output 0. The funding commitment thus preselects the next key. Every ordinary spend carries one 32-byte link, independently of the number of keys prepared. The reverse order comes from the KCC20 borrowed-receive design. [KCC20 reference Argent contract](https://github.com/argent-lang/kcc20-reference/blob/27f8403fee55863125b044c73b2c9449d997a6ca/contracts/kcc20.ag)
+For a key with public commitment `P` and predecessor `C`, the stored guard is `BLAKE3("KOC1/link" || vault_salt || C || P)`, where `vault_salt` is the 16-byte vault salt in the vault state. Verification reconstructs `P` from the signature. An ordinary spend supplies `C`, signs it, and installs it in output 0. The funding commitment thus preselects the next key. Every ordinary spend carries one 32-byte link, independently of the number of keys prepared. The reverse order comes from the KCC20 borrowed-receive design. [KCC20 reference Argent contract](https://github.com/argent-lang/kcc20-reference/blob/27f8403fee55863125b044c73b2c9449d997a6ca/contracts/kcc20.ag)
 
-A terminal key is committed as `BLAKE3("KOC1/link" || zero32 || P)`. When this matches the current guard, the signature may install a new nonzero head chosen at signing time. The wallet requires an explicit replacement on this slot. The holder must control that replacement chain. Funding the same guard twice or rotating separate authorities onto the same keys breaks the single-use assumption.
+A terminal key is committed as `BLAKE3("KOC1/link" || vault_salt || zero32 || P)`. When this matches the current guard, the signature may install a new nonzero head chosen at signing time. The wallet requires an explicit replacement on this slot. The holder must control that replacement chain and must have built it with the same `vault_salt`. Funding the same guard twice or rotating separate authorities onto the same keys breaks the single-use assumption.
 
 One confirmed spend per UTXO does not imply one signed digest per key. A signer must serialize releases before either competing transaction reaches the mempool. The journal permits identical retries. Without a skip branch, losing the exact authorized spend, or losing the ability to confirm it after signing, can strand the vault. [Wallet operation and recovery limits](wallet.md)

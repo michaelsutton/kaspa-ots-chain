@@ -1,7 +1,9 @@
 pragma silverscript ^0.1.0;
 
-contract Vault(byte[32] init_guard) {
+contract Vault(byte[32] init_guard, byte[16] init_vault_salt) {
     byte[32] guard = init_guard;
+
+    byte[16] vault_salt = init_vault_salt;
 
     function endpoint(byte[32] gen__glob_node, int gen__glob_digit): byte[32] {
         byte[32] gen__glob_x = gen__glob_node;
@@ -54,7 +56,7 @@ contract Vault(byte[32] init_guard) {
         return(blake3(gen__glob_ends));
     }
 
-    entry pay(byte[32] previous, byte[32] salt, byte[] proof) {
+    entry pay(byte[32] previous, byte[32] sig_salt, byte[] proof) {
         require(OpAuthOutputCount(this.activeInputIndex) == 1);
         int gen__next_output_idx = OpAuthOutputIdx(this.activeInputIndex, 0);
         require(tx.version == 1);
@@ -71,13 +73,13 @@ contract Vault(byte[32] init_guard) {
         require(OpOutputCovenantId(1) == zero);
         require(previous != zero);
         byte[] transcript = byte[](tx.inputs[0].outpointTxId + tx.inputs[0].outpointIndex as byte[8] + tx.inputs[this.activeInputIndex].value as byte[8] + previous + tx.outputs[0].value as byte[8] + tx.outputs[1].value as byte[8] + tx.outputs[1].scriptPubKey);
-        byte[32] digest = blake3(byte[](byte[]("KOC1/msg") + salt + transcript));
+        byte[32] digest = blake3(byte[](byte[]("KOC1/msg") + sig_salt + transcript));
         byte[32] pk = recover_key(digest, proof);
-        byte[32] ordinary = blake3(byte[](byte[]("KOC1/link") + previous + pk));
+        byte[32] ordinary = blake3(byte[](byte[]("KOC1/link") + vault_salt + previous + pk));
         if (ordinary != guard) {
-            require(blake3(byte[](byte[]("KOC1/link") + zero + pk)) == guard);
+            require(blake3(byte[](byte[]("KOC1/link") + vault_salt + zero + pk)) == guard);
         }
-        State updated = State {guard: previous};
+        State updated = State {guard: previous, vault_salt: vault_salt};
         validateOutputState(gen__next_output_idx, updated);
     }
 }

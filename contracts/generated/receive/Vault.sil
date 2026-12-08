@@ -1,8 +1,9 @@
 pragma silverscript ^0.1.0;
 
-contract Vault(byte[32] gen__init_receipt_template, byte[32] init_guard, int init_min_receive) {
+contract Vault(byte[32] gen__init_receipt_template, byte[32] init_guard, byte[16] init_vault_salt, int init_min_receive) {
     struct VaultState {
         byte[32] guard;
+        byte[16] vault_salt;
         int min_receive;
     }
 
@@ -13,6 +14,8 @@ contract Vault(byte[32] gen__init_receipt_template, byte[32] init_guard, int ini
     byte[32] gen__receipt_template = gen__init_receipt_template;
 
     byte[32] guard = init_guard;
+
+    byte[16] vault_salt = init_vault_salt;
 
     int min_receive = init_min_receive;
 
@@ -93,7 +96,7 @@ contract Vault(byte[32] gen__init_receipt_template, byte[32] init_guard, int ini
         require(tx.outputs[gen__next_output_idx].scriptPubKey == tx.inputs[this.activeInputIndex].scriptPubKey);
     }
 
-    entry pay(byte[32] previous, int allowance, int mode, byte[] destination, byte[32] salt, byte[] proof, byte[] gen__receipt_prefix, byte[] gen__receipt_suffix) {
+    entry pay(byte[32] previous, int allowance, int mode, byte[] destination, byte[32] sig_salt, byte[] proof, byte[] gen__receipt_prefix, byte[] gen__receipt_suffix) {
         int gen__next_output_idx = OpAuthOutputIdx(this.activeInputIndex, 0);
         int gen__receipts_output_count = OpAuthOutputCount(this.activeInputIndex) - 1;
         require(gen__receipts_output_count >= 0);
@@ -137,13 +140,13 @@ contract Vault(byte[32] gen__init_receipt_template, byte[32] init_guard, int ini
         require(amount > 0);
         require(tx.inputs[this.activeInputIndex].value - tx.outputs[gen__next_output_idx].value - amount == allowance);
         byte[] intent = byte[](byte[]("KOC2/pay") + id + guard + previous + min_receive as byte[8] + amount as byte[8] + allowance as byte[8] + mode as byte[1] + destination);
-        byte[32] digest = blake3(byte[](byte[]("KOC2/msg") + salt + intent));
+        byte[32] digest = blake3(byte[](byte[]("KOC2/msg") + sig_salt + intent));
         byte[32] pk = recover_key(digest, proof);
-        if (blake3(byte[](byte[]("KOC1/link") + previous + pk)) != guard) {
-            require(blake3(byte[](byte[]("KOC1/link") + zero + pk)) == guard);
+        if (blake3(byte[](byte[]("KOC1/link") + vault_salt + previous + pk)) != guard) {
+            require(blake3(byte[](byte[]("KOC1/link") + vault_salt + zero + pk)) == guard);
         }
-        VaultState updated = VaultState {guard: previous, min_receive: min_receive};
-        State gen__0_route_physical_next = State {gen__receipt_template: gen__receipt_template, guard: updated.guard, min_receive: updated.min_receive};
+        VaultState updated = VaultState {guard: previous, vault_salt: vault_salt, min_receive: min_receive};
+        State gen__0_route_physical_next = State {gen__receipt_template: gen__receipt_template, guard: updated.guard, vault_salt: updated.vault_salt, min_receive: updated.min_receive};
         validateOutputState(gen__next_output_idx, gen__0_route_physical_next);
         require(payout_states.length == gen__receipts_output_count);
         for (gen__receipts_output_position, 0, gen__receipts_output_count, 1) {

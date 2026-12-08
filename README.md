@@ -1,6 +1,6 @@
 # Kaspa OTS Chain — 26 post-quantum vault payments per block
 
-**Kaspa One-Time Signature Chain** (KOC) authorizes native KAS payments with a 2,080-byte hash-based signature. The receive vault’s **7,073-byte redeem script** verifies the signature and keeps the change under the next signing key. In the benchmark, a self-funded payment to an ordinary Kaspa address takes an estimated 9,530 bytes. The block count assumes the measured amounts, independent vaults and an otherwise empty block. [Receive-vault measurements](docs/receive-vault.md#what-fits-in-a-block)
+**Kaspa One-Time Signature Chain** (KOC) authorizes native KAS payments with a 2,080-byte hash-based signature. The receive vault’s **7,121-byte redeem script** verifies the signature and keeps the change under the next signing key. In the benchmark, a self-funded payment to an ordinary Kaspa address takes an estimated 9,578 bytes. The block count assumes the measured amounts, independent vaults and an otherwise empty block. [Receive-vault measurements](docs/receive-vault.md#what-fits-in-a-block)
 
 **Experimental.** For one honestly generated key used to sign at most one payment, forging a different payment with a quantum computer would yield an attack on BLAKE3’s keyed mode, collision resistance, or one-wayness on iterated hash chains. The exact covenant scripts, their compiled behavior and the wallet’s enforcement of one-time use still need independent audit. All measurements come from local execution in Rusty Kaspa’s VM. [Security argument and assumptions](docs/cryptography.md#reduction-to-blake3)
 
@@ -10,17 +10,17 @@ The verifier is written in Argent, compiled to Silverscript and uses ordinary BL
 
 The verifier checks the sum and hashes the revealed values forward to recover the endpoints. Why fix the sum? Once you have seen a signature, you can advance any revealed value by hashing it. But if you increase one digit of a valid digest, **another digit must decrease** to keep the total at 480. That is the step a forger cannot take just by hashing forward.
 
-Those 64 short chains sign **one** payment. A second chain links **successive keys**. The vault stores a 32-byte guard committing to the current public key and the next guard. A spend opens one link and installs the next guard. The witness carries one link regardless of how many keys the owner prepared. No Merkle path is needed. [Signing algorithm, guard and test vector](docs/cryptography.md)
+Those 64 short chains sign **one** payment. A second chain links **successive keys**. The vault stores a 32-byte guard committing to the current public key and the next guard. A public 16-byte salt in the vault state enters every link, so a guess at a guard’s preimage fits one vault only. A spend opens one link and installs the next guard. The witness carries one link regardless of how many keys the owner prepared. No Merkle path is needed. [Signing algorithm, guard and test vector](docs/cryptography.md)
 
 ## What fits in a Kaspa transaction
 
-**KOC1** is the original payment vault. It signs a particular outpoint, payee and change. For the same payment, its complete input script is **75.7% smaller** than the packed Lamport benchmark included in this repository. Both sizes include the compiled verifier. [Lamport contract](bench/lamport.ag) · [Rust benchmark](bench/lamport.rs)
+**KOC1** is the original payment vault. It signs a particular outpoint, payee and change. For the same payment, its complete input script is **75.6% smaller** than the packed Lamport benchmark included in this repository. Both sizes include the compiled verifier. [Lamport contract](bench/lamport.ag) · [Rust benchmark](bench/lamport.rs)
 
 | Measured in Rusty Kaspa’s VM | KOC1 payment | Packed Lamport payment |
 | --- | ---: | ---: |
 | Cryptographic witness including the next guard | 2,112 B | 16,416 B |
-| Complete input script | 8,711 B | 35,842 B |
-| Executed VM units | 178,511 | 1,804,550 |
+| Complete input script | 8,749 B | 35,877 B |
+| Executed VM units | 178,846 | 1,804,921 |
 
 The 2,080-byte signature consists of 64 chain values and a 32-byte salt. The next guard adds 32 bytes. The complete-input measurements include the actual Argent-compiled scripts. The Lamport baseline sends only the opposite public hash for each secret it reveals. [Reproduce the comparison](docs/measurements.md) · [Why base 16](docs/profiles.md)
 

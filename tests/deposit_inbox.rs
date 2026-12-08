@@ -21,7 +21,7 @@ use kaspa_ots_chain::{
     advanced::{Mode, Pay},
     advanced_genesis::verify_vault_genesis,
     deposit_inbox::{Coin, DepositBuilder, Sweep, deposit_address, deposit_builder},
-    ots::{SigningKey, Word, link},
+    ots::{SigningKey, VaultSalt, Word, link},
     receive_target::ReceiveTarget,
 };
 use kaspa_txscript::{
@@ -33,6 +33,7 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const KAS: u64 = 100_000_000;
 const FEE: u64 = 5_000_000;
 const INITIAL: u64 = 100 * KAS;
+const VAULT_SALT: VaultSalt = [0x4c; 16];
 
 fn builder() -> Result<DepositBuilder<'static>> {
     static ARTIFACTS: OnceLock<(Artifact, Artifact)> = OnceLock::new();
@@ -143,15 +144,16 @@ fn genesis(builder: &TxBuilder, guard: Word, funding_tag: u8) -> Result<(Receive
             0,
             "launch::receive_vault",
             "Vault",
-            state! { guard: guard, min_receive: KAS as i64 },
+            state! { guard: guard, vault_salt: VAULT_SALT, min_receive: KAS as i64 },
             INITIAL,
         );
     let tx = finalized(builder.build(&context)?, &[funding.utxo])?;
-    let verified = verify_vault_genesis(&tx, builder, guard, KAS)?;
+    let verified = verify_vault_genesis(&tx, builder, guard, VAULT_SALT, KAS)?;
     Ok((
         ReceiveTarget {
             covenant_id: verified.covenant_id,
             guard,
+            vault_salt: VAULT_SALT,
             min_receive: KAS,
         },
         Coin {
@@ -188,7 +190,8 @@ fn ordinary_send(address: &Address, coin: &Coin, amount: u64) -> Result<Transact
 
 fn fixture(builder: &TxBuilder, amount: u64) -> Result<(Transaction, Sweep)> {
     let key = SigningKey::from_seed([0x31; 32]);
-    let (target, vault) = genesis(builder, link([0x32; 32], key.public_key()), 0x11)?;
+    let guard = link(VAULT_SALT, [0x32; 32], key.public_key());
+    let (target, vault) = genesis(builder, guard, 0x11)?;
     let address = deposit_address(builder, target.covenant_id, Prefix::Testnet)?;
     let sender = ordinary_coin(0x21, amount + 2 * KAS);
     let payment = ordinary_send(&address, &sender, amount)?;
@@ -462,7 +465,7 @@ fn a_same_id_receipt_cannot_continue_and_the_vault_pair_keeps_its_position() -> 
         altered.outputs[0].script_public_key = builder
             .genesis_output(
                 "Vault",
-                state! { guard: guard, min_receive: min_receive as i64 },
+                state! { guard: guard, vault_salt: VAULT_SALT, min_receive: min_receive as i64 },
                 tx.outputs[0].value,
             )?
             .script_public_key;
@@ -554,13 +557,13 @@ fn pending_inbox_payment_follows_actual_owner_rotation() -> Result<()> {
         pay.allowance as i64,
         pay.mode as i64,
         pay.destination.clone(),
-        sig.salt,
+        sig.sig_salt,
         sig.proof
     ]);
     let context = TxContext::new()
         .actor_input(
             "Vault",
-            state! { guard: pay.guard, min_receive: KAS as i64 },
+            state! { guard: pay.guard, vault_salt: VAULT_SALT, min_receive: KAS as i64 },
             call,
             sweep.vault.outpoint,
             sweep.vault.utxo.clone(),
@@ -568,7 +571,7 @@ fn pending_inbox_payment_follows_actual_owner_rotation() -> Result<()> {
         )
         .actor_output(
             "Vault",
-            state! { guard: pay.previous, min_receive: KAS as i64 },
+            state! { guard: pay.previous, vault_salt: VAULT_SALT, min_receive: KAS as i64 },
             CovenantBinding::new(0, sweep.target.covenant_id),
             INITIAL - pay.payment - FEE,
         )

@@ -71,10 +71,10 @@ If the payout script was chosen independently, substituting another at claim tim
            || minimum LE8 || payment LE8 || allowance LE8
            || mode U8 || destination
 
-digest = BLAKE3("KOC2/msg" || salt32 || above)
+digest = BLAKE3("KOC2/msg" || sig_salt || above)
 ```
 
-Each ID and guard is 32 bytes. Modes Direct, Receipt and Credit use bytes 0, 1 and 2. Direct and Receipt sign the two-byte big-endian script version followed by the complete script bytes. Credit signs exactly the 32-byte ID. The signer grinds a salt until the 64 hexadecimal digits sum to 480. The same fixed-sum verifier and ordinary BLAKE3 chain links serve both protocol versions. The wallet uses a separate KOC2 seed derivation and message domain. [Cryptographic construction](cryptography.md) · [Signer and journal](receive-wallet.md)
+Each ID and guard is 32 bytes. Modes Direct, Receipt and Credit use bytes 0, 1 and 2. Direct and Receipt sign the two-byte big-endian script version followed by the complete script bytes. Credit signs exactly the 32-byte ID. The signer grinds the 32-byte `sig_salt` until the 64 hexadecimal digits sum to 480. The same fixed-sum verifier and ordinary BLAKE3 chain links serve both protocol versions. The wallet uses a separate KOC2 seed derivation and message domain. [Cryptographic construction](cryptography.md) · [Signer and journal](receive-wallet.md)
 
 The current outpoint, observed balance and sponsor are deliberately absent. A deposit can change the first two, and a wallet can replace the sponsor. Reassembly needs the latest unspent successor and fresh ordinary input signatures where applicable. The signed permission lasts while this guard remains current. Replacing a pending payment with a different destination, amount or allowance would expose a second proof under one key. An unconfirmed or rejected payment still counts as a disclosed proof. The transcript binds the genesis-derived ID, with no separate network field. A network fork that shares the same live vault state can accept the same payment.
 
@@ -82,11 +82,11 @@ Under an honestly generated guard, accepting a fresh payment intent after at mos
 
 ## Why the vault can recognize itself after a deposit
 
-The verification begins at a single authenticated genesis Vault. The importer recomputes the KIP-20 ID and checks that the sole bound funding output has the expected program, guard and threshold. A different genesis can copy a public state under a different ID. Recipients and signers must pin the actual ID and verify the funding and current UTXO against their network. [Genesis verifier](../src/advanced_genesis.rs)
+The verification begins at a single authenticated genesis Vault. The importer recomputes the KIP-20 ID and checks that the sole bound funding output has the expected program, guard, vault salt and threshold. A different genesis can copy a public state under a different ID. Recipients and signers must pin the actual ID and verify the funding and current UTXO against their network. [Genesis verifier](../src/advanced_genesis.rs)
 
 From that genesis, Receive produces one Vault. Pay produces one Vault and optionally a Receipt. Claim produces zero continuing outputs under the Receipt's ID. Inductively, the lineage has one live signing authority even while several Receipts are outstanding. This is what makes it possible to sign the ID and guard in place of an outpoint. An arbitrary second same-ID program would invalidate this argument because it could create another authority. Only the typed Receipt is permitted as the second same-ID output.
 
-Each pay leaves a positive balance in the continuing Vault. At terminal rollover, install the head of a newly initialized, durably stored wallet. The signer rejects every guard in its current wallet file. It has no record of guards in earlier files. Reinstalling a historically used guard under the same KOC2 covenant ID makes its previously published payment authorization valid again wherever the balance and route still permit it. The old witness works because it signs the ID and guard and omits the outpoint. [Wallet rollover and recovery](receive-wallet.md)
+Each pay leaves a positive balance in the continuing Vault. At terminal rollover, install the head of a newly initialized, durably stored wallet created with the same vault salt. The signer rejects every guard in its current wallet file. It has no record of guards in earlier files. Reinstalling a historically used guard under the same KOC2 covenant ID makes its previously published payment authorization valid again wherever the balance and route still permit it. The old witness works because it signs the ID and guard and omits the outpoint. [Wallet rollover and recovery](receive-wallet.md)
 
 The receive threshold stays fixed and puts a real KAS cost on outpoint churn. Multiple donors can still race for one receiver and must rediscover its successor if they lose. A common recipient serializes these spends even when many independent vaults can transact in parallel.
 
@@ -96,18 +96,18 @@ Revision `eea0298` used different BLAKE3 domain tags. A funded vault from that r
 
 ## What fits in a block
 
-For the demo's 1 KAS receive minimum, the compiled Vault is **7,073 bytes**, up **487 bytes (7.4%)** from KOC1's 6,586. Its separate Receipt is 135 bytes. Both sizes are instantiated scripts. The receive branch skips the 480 signature-chain hashes, but every P2SH spend still carries the Vault's entire redeem script. A bilateral credit carries one copy for each vault.
+For the demo's 1 KAS receive minimum, the compiled Vault is **7,121 bytes**, up **497 bytes (7.5%)** from KOC1's 6,624. Its separate Receipt is 135 bytes. Both sizes are instantiated scripts. The receive branch skips the 480 signature-chain hashes, but every P2SH spend still carries the Vault's entire redeem script. A bilateral credit carries one copy for each vault.
 
 | Measured transaction | Estimated tx bytes | Compute mass | Transient mass | Storage mass | Txs/block |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Ordinary donor tops up Vault | 7,436 | 8,906 | 29,744 | 0 | 33 |
-| Vault pays ordinary SPK, self-paid fee | 9,530 | 12,060 | 38,120 | 1,011 | 26 |
-| Vault pays ordinary SPK, separate sponsor and sponsor change | 9,698 | 13,588 | 38,792 | 1,836 | 25 |
-| Vault credits another Vault, separate sponsor | 16,864 | 20,864 | 67,456 | 830 | 14 |
-| Two vaults batch a Receipt and a Direct payment, separate sponsor | 19,268 | 25,698 | 77,072 | 5,862 | 12 |
+| Ordinary donor tops up Vault | 7,484 | 8,954 | 29,936 | 0 | 33 |
+| Vault pays ordinary SPK, self-paid fee | 9,578 | 12,108 | 38,312 | 1,011 | 26 |
+| Vault pays ordinary SPK, separate sponsor and sponsor change | 9,746 | 13,636 | 38,984 | 1,836 | 25 |
+| Vault credits another Vault, separate sponsor | 16,960 | 20,960 | 67,840 | 830 | 14 |
+| Two vaults batch a Receipt and a Direct payment, separate sponsor | 19,364 | 25,794 | 77,456 | 5,862 | 12 |
 | Receipt delivers its full value, separate sponsor | 514 | 2,234 | 2,056 | 0 | 223 |
 
-The first row takes 14,581 VM units on the receiving vault and 100,001 on the ordinary donor input. The bilateral credit takes 183,197 on the paying Vault, 14,590 on the receiving Vault and 100,001 on the sponsor. Changing fixture states and amounts can change script sizes, executed units and storage mass. All rows use native v1 transactions.
+The first row takes 14,677 VM units on the receiving vault and 100,001 on the ordinary donor input. The bilateral credit takes 183,653 on the paying Vault, 14,686 on the receiving Vault and 100,001 on the sponsor. Changing fixture states and amounts can change script sizes, executed units and storage mass. All rows use native v1 transactions.
 
 Capacity is the smallest integer quotient across the pinned network's compute, transient and storage limits (500,000, 1,000,000 and 500,000 respectively). A zero-mass dimension places no limit on that row. Coinbase contributes zero to these dimensions. The figures assume a block otherwise empty of ordinary transactions and independent live input sets. At 10 blocks/s the mass-only capacities for direct self-paid payments and sponsored bilateral credits correspond to 260 and 140 transactions/s respectively. Payments contending for one recipient's outpoint do not have that parallelism. [Reproduce the mass calculation](../src/bin/receive-vault.rs)
 

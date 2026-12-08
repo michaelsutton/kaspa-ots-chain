@@ -6,7 +6,7 @@ use kaspa_consensus_core::{
 };
 use kaspa_ots_chain::{
     Spend,
-    ots::{KOC1_MESSAGE_DOMAIN, Signature, Word},
+    ots::{KOC1_MESSAGE_DOMAIN, Signature, VaultSalt, Word},
 };
 use serde::Deserialize;
 use std::{fs, path::Path};
@@ -15,8 +15,9 @@ use std::{fs, path::Path};
 struct SignedPayment {
     message_domain: Option<String>,
     guard: String,
+    vault_salt: String,
     previous: String,
-    salt: String,
+    sig_salt: String,
     proof: String,
     spend: PaymentFields,
 }
@@ -66,11 +67,12 @@ pub(super) fn assemble(path: &Path, covenant_id: &str) -> Result<()> {
     let version = u16::from_be_bytes(spend.payment_spk[..2].try_into()?);
     let to = ScriptPublicKey::from_vec(version, spend.payment_spk[2..].to_vec());
     let guard = word(&signed.guard)?;
+    let vault_salt: VaultSalt = hex::FromHex::from_hex(&signed.vault_salt)?;
     let artifact = build_contract(&contract_path())?;
     let builder = TxBuilder::new(&artifact)?;
     let utxo = builder.covenant_utxo(
         "Vault",
-        state! { guard: guard },
+        state! { guard: guard, vault_salt: vault_salt },
         spend.input_value,
         0,
         false,
@@ -80,9 +82,10 @@ pub(super) fn assemble(path: &Path, covenant_id: &str) -> Result<()> {
         point: TransactionOutpoint::new(Hash::from_bytes(spend.txid), spend.index),
         utxo,
         guard,
+        vault_salt,
     };
     let signature = Signature {
-        salt: word(&signed.salt)?,
+        sig_salt: word(&signed.sig_salt)?,
         proof: hex::decode(signed.proof)?,
     };
     let payment = build_payment(&builder, coin, &spend, to, signature)?;
