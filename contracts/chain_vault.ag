@@ -22,6 +22,7 @@ actor Vault owns VaultState {
         require(OpAuthOutputIdx(0, 0) == 0);
         require(OpOutputCovenantId(1) == zero);
         require(previous != zero);
+        require(previous != guard);
 
         byte[] transcript = byte[](tx.inputs[0].outpointTxId
             + (tx.inputs[0].outpointIndex as byte[8]) + (self.value as byte[8])

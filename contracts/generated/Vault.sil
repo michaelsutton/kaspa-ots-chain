@@ -70,6 +70,7 @@ contract Vault(byte[32] init_guard) {
         require(OpAuthOutputIdx(0, 0) == 0);
         require(OpOutputCovenantId(1) == zero);
         require(previous != zero);
+        require(previous != guard);
         byte[] transcript = byte[](tx.inputs[0].outpointTxId + tx.inputs[0].outpointIndex as byte[8] + tx.inputs[this.activeInputIndex].value as byte[8] + previous + tx.outputs[0].value as byte[8] + tx.outputs[1].value as byte[8] + tx.outputs[1].scriptPubKey);
         byte[32] digest = blake3(byte[](byte[]("KOC1/msg") + salt + transcript));
         byte[32] pk = recover_key(digest, proof);
