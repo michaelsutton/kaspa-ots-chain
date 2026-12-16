@@ -535,4 +535,32 @@ mod tests {
         assert!(build_payment(&builder, coin, &spend, to, terminal.sign(&message)).is_err());
         Ok(())
     }
+
+    // Regression for #4: a terminal key (guard G = link(0, pk)) must not be able to
+    // spend with previous == G, which would re-install G and leave the spent one-time
+    // key as the vault's sole authority. Honest rollover to a fresh head still works.
+    #[test]
+    fn terminal_key_cannot_reinstall_its_own_guard() -> Result<()> {
+        let builder = TxBuilder::new(artifact())?;
+        let pk = SigningKey::from_seed([0x8a; 32]).public_key();
+        let guard = link([0; 32], pk);
+
+        // Honest rollover: previous is a fresh head (!= guard) and is accepted.
+        let fresh = link([0; 32], SigningKey::from_seed([0x8b; 32]).public_key());
+        let honest = pay(
+            &builder,
+            initial_coin(&builder, guard)?,
+            SigningKey::from_seed([0x8a; 32]),
+            fresh,
+        )?;
+        verify_budgeted(&honest.tx, std::slice::from_ref(&honest.spent))?;
+
+        // Re-installing the same guard (previous == guard) is now rejected.
+        let coin = initial_coin(&builder, guard)?;
+        assert!(
+            pay(&builder, coin, SigningKey::from_seed([0x8a; 32]), guard).is_err(),
+            "terminal key re-installed its own guard"
+        );
+        Ok(())
+    }
 }
