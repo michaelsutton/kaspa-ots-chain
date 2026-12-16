@@ -3,6 +3,7 @@ pragma silverscript ^0.1.0;
 contract Receipt(byte[32] init_destination_hash) {
     struct VaultState {
         byte[32] guard;
+        byte[16] vault_salt;
         int min_receive;
     }
 

@@ -9,7 +9,7 @@ use kaspa_consensus_core::{
     tx::Transaction,
 };
 
-use crate::ots::Word;
+use crate::ots::{VaultSalt, Word};
 
 /// Verify the singleton starting Vault in an accepted funding transaction.
 ///
@@ -27,6 +27,7 @@ pub fn verify_vault_genesis(
     tx: &Transaction,
     builder: &TxBuilder<'_>,
     guard: Word,
+    vault_salt: VaultSalt,
     min_receive: u64,
 ) -> Result<CovenantOutput, Box<dyn Error>> {
     if tx.version != TX_VERSION_TOCCATA || tx.is_coinbase() {
@@ -55,7 +56,7 @@ pub fn verify_vault_genesis(
     }
     let expected = builder.genesis_output(
         "Vault",
-        state! { guard: guard, min_receive: min_receive },
+        state! { guard: guard, vault_salt: vault_salt, min_receive: min_receive },
         output.value,
     )?;
     if output.script_public_key != expected.script_public_key {
@@ -87,6 +88,7 @@ mod tests {
     use std::{path::Path, sync::OnceLock};
 
     const GUARD: Word = [0x5a; 32];
+    const VAULT_SALT: VaultSalt = [0x4c; 16];
     const MIN_RECEIVE: u64 = 100;
 
     fn builder() -> TxBuilder<'static> {
@@ -105,7 +107,7 @@ mod tests {
         let vault = builder
             .genesis_output(
                 "Vault",
-                state! { guard: GUARD, min_receive: MIN_RECEIVE as i64 },
+                state! { guard: GUARD, vault_salt: VAULT_SALT, min_receive: MIN_RECEIVE as i64 },
                 2_000,
             )
             .unwrap();
@@ -125,7 +127,7 @@ mod tests {
     fn verifies_the_actor_at_its_real_index_and_funding_outpoint() {
         let builder = builder();
         let tx = funding(&builder, 0x11);
-        let vault = verify_vault_genesis(&tx, &builder, GUARD, MIN_RECEIVE).unwrap();
+        let vault = verify_vault_genesis(&tx, &builder, GUARD, VAULT_SALT, MIN_RECEIVE).unwrap();
         assert_eq!(vault.outpoint, TransactionOutpoint::new(tx.id(), 1));
         assert_eq!(vault.utxo.amount, 2_000);
         assert_eq!(
@@ -133,14 +135,15 @@ mod tests {
             tx.outputs[1].script_public_key
         );
         assert_eq!(vault.utxo.covenant_id, Some(vault.covenant_id));
-        assert!(verify_vault_genesis(&tx, &builder, [0xaa; 32], MIN_RECEIVE).is_err());
-        assert!(verify_vault_genesis(&tx, &builder, GUARD, MIN_RECEIVE + 1).is_err());
-        assert!(verify_vault_genesis(&tx, &builder, GUARD, 0).is_err());
+        assert!(verify_vault_genesis(&tx, &builder, [0xaa; 32], VAULT_SALT, MIN_RECEIVE).is_err());
+        assert!(verify_vault_genesis(&tx, &builder, GUARD, VAULT_SALT, MIN_RECEIVE + 1).is_err());
+        assert!(verify_vault_genesis(&tx, &builder, GUARD, [0; 16], MIN_RECEIVE).is_err());
+        assert!(verify_vault_genesis(&tx, &builder, GUARD, VAULT_SALT, 0).is_err());
 
         // A different funding anchor may legitimately copy the public state.
         // Import must pin the original ID separately.
         let other = funding(&builder, 0x12);
-        let copy = verify_vault_genesis(&other, &builder, GUARD, MIN_RECEIVE).unwrap();
+        let copy = verify_vault_genesis(&other, &builder, GUARD, VAULT_SALT, MIN_RECEIVE).unwrap();
         assert_ne!(vault.covenant_id, copy.covenant_id);
     }
 
@@ -152,13 +155,13 @@ mod tests {
         tx.outputs.push(tx.outputs[1].clone());
         TxBuilder::populate_genesis_covenants(&mut tx, &[GenesisCovenantGroup::new(1, vec![1, 2])])
             .unwrap();
-        assert!(verify_vault_genesis(&tx, &builder, GUARD, MIN_RECEIVE).is_err());
+        assert!(verify_vault_genesis(&tx, &builder, GUARD, VAULT_SALT, MIN_RECEIVE).is_err());
 
         // An unrelated bound output also falls outside this bootstrap format.
         let mut tx = funding(&builder, 0x21);
         TxBuilder::populate_genesis_covenants(&mut tx, &[GenesisCovenantGroup::new(0, vec![0])])
             .unwrap();
-        assert!(verify_vault_genesis(&tx, &builder, GUARD, MIN_RECEIVE).is_err());
+        assert!(verify_vault_genesis(&tx, &builder, GUARD, VAULT_SALT, MIN_RECEIVE).is_err());
     }
 
     #[test]
@@ -166,7 +169,7 @@ mod tests {
         let builder = builder();
         let tx = funding(&builder, 0x30);
         let rejected = |candidate: &Transaction| {
-            verify_vault_genesis(candidate, &builder, GUARD, MIN_RECEIVE).is_err()
+            verify_vault_genesis(candidate, &builder, GUARD, VAULT_SALT, MIN_RECEIVE).is_err()
         };
         let mut altered = tx.clone();
         altered.inputs[1].previous_outpoint.index += 1;

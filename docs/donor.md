@@ -2,7 +2,7 @@
 
 For a payer that accepts an ordinary Kaspa address, use the recipient's stable deposit inbox. The API below is the single-transaction route for a covenant-aware wallet or sweeper that already knows the live vault. [Stable address and sweep SDK](deposit-inbox.md)
 
-A donor can fund a Vault with ordinary KAS using the public covenant ID, current guard and minimum deposit. Authenticate the recipient’s covenant ID on the intended network and load the trusted `contracts/receive_vault.ag` artifact as the builder’s primary app. Fetch the current unspent outpoint and its UTXO entry from a node. The SDK checks the entry’s covenant ID and complete locking script against the public descriptor, then adds the deposit to the entry’s actual balance.
+A donor can fund a Vault with ordinary KAS using the public covenant ID, current guard, vault salt and minimum deposit. Authenticate the recipient’s covenant ID on the intended network and load the trusted `contracts/receive_vault.ag` artifact as the builder’s primary app. Fetch the current unspent outpoint and its UTXO entry from a node. The SDK checks the entry’s covenant ID and complete locking script against the public descriptor, then adds the deposit to the entry’s actual balance.
 
 The example spends one donor coin and returns its change. The caller supplies the donor’s signing callback, which Argent invokes once the inputs and outputs are in place. The recipient signs nothing. All amounts are in sompi.
 

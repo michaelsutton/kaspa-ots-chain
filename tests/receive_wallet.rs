@@ -106,8 +106,9 @@ fn v2_reserves_stable_terms_across_deposits_and_competing_processes() -> Result<
     let next_guard = signed["previous"]
         .as_str()
         .ok_or("missing successor guard")?;
-    let next_wallet = dir.path().join("next.wallet");
-    let next = decode(command("init-v2", &next_wallet).arg("2").output()?)?;
+    let vault_salt = signed["vault_salt"].as_str().ok_or("missing salt")?;
+    let mut init_next = command("init-v2", &dir.path().join("next.wallet"));
+    let next = decode(init_next.args(["2", vault_salt]).output()?)?;
     let replacement = next["head"].as_str().ok_or("missing rollover head")?;
     let receiver_id = "88".repeat(32);
     let rotated = decode(
@@ -121,7 +122,7 @@ fn v2_reserves_stable_terms_across_deposits_and_competing_processes() -> Result<
                 "50000000",
                 "credit",
                 &receiver_id,
-                replacement,
+                &format!("{vault_salt}{replacement}"),
                 "--receiver-min",
                 "100000000",
             ])
@@ -375,6 +376,7 @@ fn address_by_covenant_id_credits_an_existing_key_without_using_its_wallet() -> 
                 "3",
                 "30000000000",
                 receiving_guard,
+                receiver_init["vault_salt"].as_str().ok_or("missing salt")?,
                 "1000000000",
             ])
             .output()?,

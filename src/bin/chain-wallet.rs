@@ -11,7 +11,7 @@ use kaspa_consensus_core::constants::MAX_SOMPI;
 use kaspa_ots_chain::{
     Spend,
     advanced::{Mode, Pay},
-    ots::{KOC1_MESSAGE_DOMAIN, KOC2_MESSAGE_DOMAIN, Signature, SigningKey, Word, link},
+    ots::{KOC1_MESSAGE_DOMAIN, KOC2_MESSAGE_DOMAIN, Signature, SigningKey, VaultSalt, Word, link},
 };
 use serde_json::json;
 
@@ -37,17 +37,17 @@ impl Profile {
         }
     }
 }
-const HEADER_BYTES: u64 = 8 + 4 + 32 + 32;
+const HEADER_BYTES: u64 = 8 + 4 + 32 + 16 + 32;
 const RECORD_BYTES: usize = 1 + 32 + 32;
 const MAX_SLOTS: u32 = 4096;
 const ZERO: Word = [0; 32];
 const USAGE: &str = "\
-chain-wallet init FILE SLOTS
-chain-wallet init-v2 FILE SLOTS
+chain-wallet init FILE SLOTS [VAULT_SALT]
+chain-wallet init-v2 FILE SLOTS [VAULT_SALT]
 chain-wallet inspect FILE [CURRENT_GUARD]
-chain-wallet sign FILE CURRENT_GUARD TXID INDEX INPUT_SOMPI CHANGE_SOMPI PAYMENT_SOMPI SPK_HEX [ROLLOVER_HEAD]
-chain-wallet sign-v2 FILE CURRENT_GUARD COVENANT_ID MIN_RECEIVE LIVE_BALANCE PAYMENT ALLOWANCE direct|receipt TARGET_SPK [ROLLOVER_HEAD]
-chain-wallet sign-v2 FILE CURRENT_GUARD COVENANT_ID MIN_RECEIVE LIVE_BALANCE PAYMENT ALLOWANCE credit RECEIVER_ID [ROLLOVER_HEAD] --receiver-min SOMPI";
+chain-wallet sign FILE CURRENT_GUARD TXID INDEX INPUT_SOMPI CHANGE_SOMPI PAYMENT_SOMPI SPK_HEX [VAULT_SALT+ROLLOVER_HEAD]
+chain-wallet sign-v2 FILE CURRENT_GUARD COVENANT_ID MIN_RECEIVE LIVE_BALANCE PAYMENT ALLOWANCE direct|receipt TARGET_SPK [VAULT_SALT+ROLLOVER_HEAD]
+chain-wallet sign-v2 FILE CURRENT_GUARD COVENANT_ID MIN_RECEIVE LIVE_BALANCE PAYMENT ALLOWANCE credit RECEIVER_ID [VAULT_SALT+ROLLOVER_HEAD] --receiver-min SOMPI";
 
 fn word(s: &str) -> Result<Word> {
     let mut bytes = ZERO;
@@ -81,11 +81,11 @@ fn record(master: &Word, slot: u32, binding: Option<Word>) -> [u8; RECORD_BYTES]
     out
 }
 
-fn table_tag(profile: Profile, master: &Word, count: u32, table: &[u8]) -> Word {
+fn table_tag(profile: Profile, master: &Word, count: u32, vault_salt: &[u8], table: &[u8]) -> Word {
     keyed(
         master,
         b"KOC/wallet/table",
-        &[profile.magic(), &count.to_le_bytes(), table],
+        &[profile.magic(), &count.to_le_bytes(), vault_salt, table],
     )
 }
 
@@ -97,15 +97,19 @@ fn slots(count: u32) -> Result<u32> {
     }
 }
 
-fn init(profile: Profile, path: &Path, count: u32) -> Result<serde_json::Value> {
+fn init(profile: Profile, path: &Path, count: u32, rest: &[String]) -> Result<serde_json::Value> {
     let count = slots(count)?;
     let mut master = ZERO;
     getrandom::getrandom(&mut master)
         .map_err(|e| format!("operating system random source: {e}"))?;
+    let vault_salt: VaultSalt = match rest.first() {
+        Some(given) => hex::FromHex::from_hex(given)?,
+        None => keyed(&master, b"KOC/wallet/vault_salt", &[])[..16].try_into()?,
+    };
     let mut table = Vec::with_capacity(count as usize * 32);
     let mut guard = ZERO;
     for slot in 1..=count {
-        guard = link(guard, key(profile, &master, slot).public_key());
+        guard = link(vault_salt, guard, key(profile, &master, slot).public_key());
         table.extend_from_slice(&guard);
     }
     let mut options = OpenOptions::new();
@@ -120,7 +124,8 @@ fn init(profile: Profile, path: &Path, count: u32) -> Result<serde_json::Value> 
     file.write_all(profile.magic())?;
     file.write_all(&count.to_le_bytes())?;
     file.write_all(&master)?;
-    file.write_all(&table_tag(profile, &master, count, &table))?;
+    file.write_all(&vault_salt)?;
+    file.write_all(&table_tag(profile, &master, count, &vault_salt, &table))?;
     file.write_all(&table)?;
     for slot in 1..=count {
         file.write_all(&record(&master, slot, None))?;
@@ -135,6 +140,7 @@ fn init(profile: Profile, path: &Path, count: u32) -> Result<serde_json::Value> 
         File::open(parent)?.sync_all()?;
     }
     let mut info = json!({"head": hex::encode(guard), "slots": count});
+    info["vault_salt"] = hex::encode(vault_salt).into();
     if profile == Profile::Receive {
         info["profile"] = "KOC2".into();
     }
@@ -145,6 +151,7 @@ struct Wallet {
     profile: Profile,
     file: File,
     master: Word,
+    vault_salt: VaultSalt,
     guards: Vec<Word>,
 }
 
@@ -174,12 +181,14 @@ impl Wallet {
             return Err("incomplete or damaged wallet".into());
         }
         let mut master = ZERO;
+        let mut vault_salt = [0; 16];
         let mut tag = ZERO;
         let mut table = vec![0; count as usize * 32];
         file.read_exact(&mut master)?;
+        file.read_exact(&mut vault_salt)?;
         file.read_exact(&mut tag)?;
         file.read_exact(&mut table)?;
-        if tag != table_tag(profile, &master, count, &table) {
+        if tag != table_tag(profile, &master, count, &vault_salt, &table) {
             return Err("damaged wallet guard table".into());
         }
         let guards = table
@@ -190,6 +199,7 @@ impl Wallet {
             profile,
             file,
             master,
+            vault_salt,
             guards,
         })
     }
@@ -262,6 +272,7 @@ impl Wallet {
         let bound = self.binding(slot)?.is_some();
         let mut info = json!({"head": hex::encode(head), "slots": self.guards.len(), "guard": hex::encode(guard),
             "slot": slot, "bound": bound, "rollover_required": slot == 1});
+        info["vault_salt"] = hex::encode(self.vault_salt).into();
         if self.profile == Profile::Receive {
             info["profile"] = "KOC2".into();
         }
@@ -271,7 +282,8 @@ impl Wallet {
     fn next_guard(&self, slot: u32, rollover: Option<&String>) -> Result<Word> {
         Ok(match (slot, rollover) {
             (1, Some(value)) => {
-                let target = word(value)?;
+                let head = value.strip_prefix(&hex::encode(self.vault_salt));
+                let target = word(head.ok_or("rollover head must follow this vault's salt")?)?;
                 if target == ZERO || self.guards.contains(&target) {
                     return Err("rollover needs a nonzero head of a distinct fresh wallet".into());
                 }
@@ -285,7 +297,8 @@ impl Wallet {
 
     fn reserve_and_sign(&mut self, guard: Word, slot: u32, transcript: &[u8]) -> Result<Signature> {
         let signing_key = key(self.profile, &self.master, slot);
-        if link(self.predecessor(slot), signing_key.public_key()) != guard {
+        let previous = self.predecessor(slot);
+        if link(self.vault_salt, previous, signing_key.public_key()) != guard {
             return Err("signing implementation does not match this wallet's guard".into());
         }
         self.reserve(slot, transcript)?;
@@ -313,7 +326,8 @@ impl Wallet {
         let sig = self.reserve_and_sign(guard, slot, &transcript)?;
         Ok(json!({"message_domain": KOC1_MESSAGE_DOMAIN,
             "guard": hex::encode(guard), "slot": slot, "previous": hex::encode(previous),
-            "salt": hex::encode(sig.salt), "proof": hex::encode(sig.proof),
+            "sig_salt": hex::encode(sig.sig_salt), "proof": hex::encode(sig.proof),
+            "vault_salt": hex::encode(self.vault_salt),
             "spend": { "txid": hex::encode(spend.txid), "index": spend.index,
                 "input_value": spend.input_value, "change": spend.change, "payment": spend.payment,
                 "payment_spk": hex::encode(spend.payment_spk) }}))
@@ -380,8 +394,8 @@ impl Wallet {
             "covenant_id": hex::encode(pay.covenant_id), "guard": hex::encode(guard),
             "previous": hex::encode(previous), "min_receive": pay.min_receive,
             "payment": pay.payment, "allowance": pay.allowance, "mode": args[6],
-            "destination": hex::encode(pay.destination),
-            "salt": hex::encode(sig.salt), "proof": hex::encode(sig.proof),
+            "destination": hex::encode(pay.destination), "vault_salt": hex::encode(self.vault_salt),
+            "sig_salt": hex::encode(sig.sig_salt), "proof": hex::encode(sig.proof),
         }))
     }
 }
@@ -389,11 +403,11 @@ impl Wallet {
 fn run() -> Result<serde_json::Value> {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.as_slice() {
-        [cmd, path, count] if cmd == "init" => {
-            init(Profile::OneTime, Path::new(path), count.parse()?)
+        [cmd, path, count, rest @ ..] if cmd == "init" && rest.len() <= 1 => {
+            init(Profile::OneTime, Path::new(path), count.parse()?, rest)
         }
-        [cmd, path, count] if cmd == "init-v2" => {
-            init(Profile::Receive, Path::new(path), count.parse()?)
+        [cmd, path, count, rest @ ..] if cmd == "init-v2" && rest.len() <= 1 => {
+            init(Profile::Receive, Path::new(path), count.parse()?, rest)
         }
         [cmd, path, guard @ ..] if cmd == "inspect" && guard.len() <= 1 => {
             Wallet::open(Path::new(path))?.inspect(guard.first().map(|s| word(s)).transpose()?)

@@ -47,8 +47,8 @@ fn proof(seed: &Word, message: &[u8]) -> Vec<u8> {
 pub(super) fn run(artifact: &Artifact) -> Result<()> {
     let builder = TxBuilder::new(artifact)?;
     let seed = [0x11; 32];
-    let previous = link([0; 32], public_key(&[0x22; 32]));
-    let head = link(previous, public_key(&seed));
+    let previous = link(VAULT_SALT, [0; 32], public_key(&[0x22; 32]));
+    let head = link(VAULT_SALT, previous, public_key(&seed));
     let coin = initial_coin(&builder, head)?;
     let to = destination();
     let spend = fixture_spend(&coin, previous, &to)?;

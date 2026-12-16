@@ -15,17 +15,17 @@ $receiverMinimum = 100000000
 $senderOutpointTx = '11' * 32
 $receiverOutpointTx = '22' * 32
 cargo run --quiet --bin chain-wallet -- sign-v2 sender.wallet $sender.head $senderId 100000000 20000000000 1000000000 50000000 credit $receiverId --receiver-min $receiverMinimum | Set-Content -Encoding utf8 credit.json
-cargo run --quiet --bin receive-vault -- --assemble credit.json $senderOutpointTx 2 20000000000 $receiverOutpointTx 3 30000000000 $receiver.head $receiverMinimum
+cargo run --quiet --bin receive-vault -- --assemble credit.json $senderOutpointTx 2 20000000000 $receiverOutpointTx 3 30000000000 $receiver.head $receiver.vault_salt $receiverMinimum
 cargo run --quiet --bin chain-wallet -- inspect receiver.wallet
 ```
 
-All IDs, balances and outpoints above are fixtures. `$senderId` and `$receiverId` stand for the distinct covenant IDs established at genesis. The printed `head` is the public guard for the new vault. Record the authenticated funding transaction and covenant ID. Anyone can create a different covenant with a copied public guard. The CLI takes the expected ID from the caller and binds the selected slot to it on signing a payment. Only the sender’s owner slot becomes bound in this example. The sender retains 18,950,000,000 sompi, the existing receiver balance grows from 30,000,000,000 to 31,000,000,000 sompi and the transaction pays 50,000,000 sompi as its fee.
+All IDs, balances and outpoints above are fixtures. `$senderId` and `$receiverId` stand for the distinct covenant IDs established at genesis. The printed `head` and `vault_salt` are the public guard and vault salt for the new vault. Record the authenticated funding transaction and covenant ID. Anyone can create a different covenant with a copied public guard. The CLI takes the expected ID from the caller and binds the selected slot to it on signing a payment. Only the sender’s owner slot becomes bound in this example. The sender retains 18,950,000,000 sompi, the existing receiver balance grows from 30,000,000,000 to 31,000,000,000 sompi and the transaction pays 50,000,000 sompi as its fee.
 
 The command takes these arguments, with all amounts in sompi.
 
 ```text
-chain-wallet sign-v2 FILE CURRENT_GUARD COVENANT_ID MIN_RECEIVE LIVE_BALANCE PAYMENT ALLOWANCE direct|receipt TARGET_SPK [ROLLOVER_HEAD]
-chain-wallet sign-v2 FILE CURRENT_GUARD COVENANT_ID MIN_RECEIVE LIVE_BALANCE PAYMENT ALLOWANCE credit RECEIVER_ID [ROLLOVER_HEAD] --receiver-min SOMPI
+chain-wallet sign-v2 FILE CURRENT_GUARD COVENANT_ID MIN_RECEIVE LIVE_BALANCE PAYMENT ALLOWANCE direct|receipt TARGET_SPK [VAULT_SALT+ROLLOVER_HEAD]
+chain-wallet sign-v2 FILE CURRENT_GUARD COVENANT_ID MIN_RECEIVE LIVE_BALANCE PAYMENT ALLOWANCE credit RECEIVER_ID [VAULT_SALT+ROLLOVER_HEAD] --receiver-min SOMPI
 ```
 
 | Mode | Target | Payment |
@@ -40,9 +40,9 @@ For a fresh `credit`, read `--receiver-min` from the authenticated recipient Vau
 
 A sponsor can pay fees on a signed Credit. Increasing the recipient’s balance above the exact authorized payment would change the signed terms, so a sponsor cannot rescue an already signed below-minimum Credit to this vault. For a smaller amount, choose `direct` **before signing** and pay the recipient’s Inbox address. A sponsor can then supplement the separate Inbox sweep to meet the minimum. [Inbox sweep and sponsor supplement](deposit-inbox.md)
 
-For `direct` and `receipt`, the assembler takes the signed file followed by the sender’s current transaction ID, output index and balance. For `credit`, append the recipient’s current transaction ID, output index, balance, public guard and receive threshold, as shown above. The extra signing flag affects only the preflight check. Existing signed KOC2 jobs still assemble as before. A previously reserved credit can also reproduce its identical witness with the earlier command line.
+For `direct` and `receipt`, the assembler takes the signed file followed by the sender’s current transaction ID, output index and balance. For `credit`, append the recipient’s current transaction ID, output index, balance, public guard, vault salt and receive threshold, as shown above. The extra signing flag affects only the preflight check. Existing signed KOC2 jobs still assemble as before. A previously reserved credit can also reproduce its identical witness with the earlier command line.
 
-Only the terminal slot accepts a replacement head. Initialize a distinct fresh KOC2 wallet first, protect that file, then provide its public head in the `ROLLOVER_HEAD` position. The signer checks only its current file. A guard reused from an older file can reactivate a payment already signed under this covenant ID. `inspect FILE [GUARD]` reports the local slot and its reservation status.
+Only the terminal slot accepts a replacement head. Initialize a distinct fresh KOC2 wallet with the same vault salt first (`init-v2 FILE SLOTS VAULT_SALT`), protect that file, then provide the vault salt followed by its public head in the `VAULT_SALT+ROLLOVER_HEAD` position. The signer refuses a head that does not follow its own vault salt, because the vault could never open it. The signer checks only its current file. A guard reused from an older file can reactivate a payment already signed under this covenant ID. `inspect FILE [GUARD]` reports the local slot and its reservation status.
 
 ## What survives an incoming deposit
 

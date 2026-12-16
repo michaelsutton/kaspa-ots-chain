@@ -80,6 +80,7 @@ pub(super) fn run(request_out: Option<&Path>) -> Result<()> {
         target: ReceiveTarget {
             covenant_id: id,
             guard: next_guard,
+            vault_salt: VAULT_SALT,
             min_receive: THRESHOLD as u64,
         },
         deposit: Coin {

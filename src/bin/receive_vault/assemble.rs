@@ -5,7 +5,7 @@ use kaspa_consensus_core::constants::MAX_SOMPI;
 use kaspa_ots_chain::ots::KOC2_MESSAGE_DOMAIN;
 use serde::Deserialize;
 
-pub(super) const USAGE: &str = "receive-vault [--inbox-demo [--request-out FILE] | --assemble SIGNED_JSON TXID INDEX CURRENT_VALUE [RECEIVER_TXID RECEIVER_INDEX RECEIVER_VALUE RECEIVER_GUARD RECEIVER_MIN_RECEIVE]]";
+pub(super) const USAGE: &str = "receive-vault [--inbox-demo [--request-out FILE] | --assemble SIGNED_JSON TXID INDEX CURRENT_VALUE [RECEIVER_TXID RECEIVER_INDEX RECEIVER_VALUE RECEIVER_GUARD RECEIVER_VAULT_SALT RECEIVER_MIN_RECEIVE]]";
 
 #[derive(Deserialize)]
 struct WalletSignature {
@@ -13,13 +13,14 @@ struct WalletSignature {
     message_domain: Option<String>,
     covenant_id: String,
     guard: String,
+    vault_salt: String,
     previous: String,
     min_receive: u64,
     payment: u64,
     allowance: u64,
     mode: String,
     destination: String,
-    salt: String,
+    sig_salt: String,
     proof: String,
 }
 
@@ -61,7 +62,7 @@ impl WalletSignature {
         Ok(Intent {
             fields,
             signature: Signature {
-                salt: word(&self.salt)?,
+                sig_salt: word(&self.sig_salt)?,
                 proof: hex::decode(self.proof)?,
             },
         })
@@ -75,6 +76,7 @@ fn observed_vault(
     location: &[String],
     cid: Word,
     guard: Word,
+    vault_salt: &str,
     min_receive: u64,
 ) -> Result<Vault> {
     let [txid, index, value] = location else {
@@ -90,9 +92,10 @@ fn observed_vault(
     let point = TransactionOutpoint::new(Hash::from_bytes(word(txid)?), index.parse()?);
     let cid = Hash::from_bytes(cid);
     let min_receive = i64::try_from(min_receive)?;
+    let vault_salt: VaultSalt = hex::FromHex::from_hex(vault_salt)?;
     let utxo = builder.covenant_utxo(
         VAULT,
-        state! { guard: guard, min_receive: min_receive },
+        state! { guard: guard, vault_salt: vault_salt, min_receive: min_receive },
         amount,
         0,
         false,
@@ -106,17 +109,19 @@ fn observed_vault(
             utxo,
         },
         guard,
+        vault_salt,
         min_receive,
     })
 }
 
 pub(super) fn run(args: &[String]) -> Result<()> {
-    if args.len() != 4 && args.len() != 9 {
+    if args.len() != 4 && args.len() != 10 {
         return Err(USAGE.into());
     }
     let payload = std::fs::read(&args[0])?;
     let signed: WalletSignature =
         serde_json::from_slice(payload.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&payload))?;
+    let vault_salt = signed.vault_salt.clone();
     let intent = signed.intent()?;
     // Concurrent assemblers must not read each other's partially written artifacts.
     let scratch = tempfile::tempdir()?;
@@ -128,18 +133,20 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         &args[1..4],
         intent.fields.covenant_id,
         intent.fields.guard,
+        &vault_salt,
         intent.fields.min_receive,
     )?;
     let tx = if intent.fields.mode == Mode::Credit {
-        if args.len() != 9 {
-            return Err("credit additionally requires the current receiver outpoint, balance, guard and threshold".into());
+        if args.len() != 10 {
+            return Err("credit additionally requires the current receiver outpoint, balance, guard, vault salt and threshold".into());
         }
         let receiver = observed_vault(
             &builder,
             &args[4..7],
             intent.fields.destination.as_slice().try_into()?,
             word(&args[7])?,
-            args[8].parse()?,
+            &args[8],
+            args[9].parse()?,
         )?;
         if sender.output.outpoint == receiver.output.outpoint {
             return Err("sender and receiver must spend distinct outpoints".into());

@@ -52,11 +52,11 @@ We also compiled and ran a closed Argent `observes` version. It observed one `Re
 | --- | ---: | ---: |
 | Inbox redeem script | 102 B | 533 B |
 | Inbox input VM units | 631 | 122,413 |
-| Estimated full sweep bytes | 7,651 | 8,088 |
-| Compute / transient / storage mass | 9,481 / 30,604 / 0 | 11,118 / 32,352 / 0 |
+| Estimated full sweep bytes | 7,699 | 8,088 |
+| Compute / transient / storage mass | 9,529 / 30,796 / 0 | 11,118 / 32,352 / 0 |
 | Independent sweeps per otherwise empty block | 32 | 30 |
 
-Both fixtures credit 5 KAS to a 100 KAS vault. An ordinary 10 KAS sponsor pays 0.05 KAS. The Vault and sponsor inputs use 14,587 and 100,001 VM units respectively in both versions. The **ordinary payer's** legacy v0 transaction is 317 estimated bytes, carries one ordinary signature, and needs no covenant support. The sweep uses v1. Together the two transactions take 7,968 estimated bytes with the compact Inbox. Storage mass and capacity depend on values, transaction shape and competing transactions. The 32-sweep figure assumes distinct live vault inputs. [Reproducible compact fixture](../tests/deposit_inbox.rs)
+Both fixtures credit 5 KAS to a 100 KAS vault. An ordinary 10 KAS sponsor pays 0.05 KAS. The Vault and sponsor inputs of the compact fixture use 14,683 and 100,001 VM units respectively. The typed fixture uses a Vault without the 16-byte vault salt, which is 48 bytes smaller. The **ordinary payer's** legacy v0 transaction is 317 estimated bytes, carries one ordinary signature, and needs no covenant support. The sweep uses v1. Together the two transactions take 8,016 estimated bytes with the compact Inbox. Storage mass and capacity depend on values, transaction shape and competing transactions. The 32-sweep figure assumes distinct live vault inputs. [Reproducible compact fixture](../tests/deposit_inbox.rs)
 
 ## Offline tools and wallet integration
 
@@ -75,7 +75,7 @@ cargo run --locked --bin receive-vault -- --inbox-demo --request-out sweep.json
 cargo run --locked --bin deposit-inbox -- request testnet-10 sweep.json
 ```
 
-The job contains `vault_id`, the live `guard`, `min_receive`, `fee`, an optional `top_up` and three coins named `deposit`, `vault` and `sponsor`. Each coin contains its outpoint and spent UTXO entry. All amounts are integer sompi. To build a real job, obtain these records from your node on the intended network. The sample uses synthetic funding and public fixture keys.
+The job contains `vault_id`, the live `guard`, the `vault_salt`, `min_receive`, `fee`, an optional `top_up` and three coins named `deposit`, `vault` and `sponsor`. Each coin contains its outpoint and spent UTXO entry. All amounts are integer sompi. To build a real job, obtain these records from your node on the intended network. The sample uses synthetic funding and public fixture keys.
 
 The request returns the transaction, its spent UTXOs and the Schnorr `SIGHASH_ALL` digest for the ordinary P2PK sponsor at input 2. A sponsor wallet should calculate this digest from the transaction and authenticated UTXOs, review its own change, the fee, the recipient and any supplement, then sign. Pass its 64-byte signature in hex to `finalize` with the same job. The CLI constructs the signed transaction, verifies the scripts locally and reports whether the fee meets the default relay floor. A node integration checks current unspentness and local relay policy, submits the transaction and tracks acceptance. If the fee must increase, the sponsor signs an updated request. Wallets with a transaction-signing callback can use the Rust SDK directly. [CLI](../src/bin/deposit-inbox.rs) · [Detached-signature integration test](../tests/deposit_cli.rs)
 
