@@ -56,6 +56,8 @@ cargo test --locked
 
 The demos use public fixture keys. The compiler writes artifacts and generated Silverscript under `build/`. Once Cargo has cached the dependencies, you can run the same commands with `--offline`.
 
+[Kaspa Vault Lab](tools/vault_lab/README.md) runs the tests, reproduces the signature vectors and checks the published measurement tables against the compiled fixtures. The report lists each transaction's script cost, size and mass.
+
 ## Read the implementation
 
 | Question | Source |

@@ -4,7 +4,7 @@ Base 16 had the smallest combined script and cryptographic witness in a sweep of
 
 ## Reproduce
 
-Run the sweep from the repository root using Python 3.9+ and the pinned Argent compiler.
+From the repository root, [Vault Lab](../tools/vault_lab/README.md) builds the compiler selected by Cargo and checks the table below. To run just the sweep with an existing compiler, use Python 3.9+.
 
 ```sh
 python3 tools/compare_profiles.py --argentc /path/to/argentc
