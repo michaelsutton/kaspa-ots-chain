@@ -96,7 +96,7 @@ Revision `eea0298` used different BLAKE3 domain tags. A funded vault from that r
 
 ## What fits in a block
 
-For the demo's 1 KAS receive minimum, the compiled Vault is **7,073 bytes**, up **487 bytes (7.4%)** from KOC1's 6,586. Its separate Receipt is 135 bytes. Both sizes are instantiated scripts. The receive branch skips the 480 signature-chain hashes, but every P2SH spend still carries the Vault's entire redeem script. A bilateral credit carries one copy for each vault.
+For the demo's 1 KAS receive minimum, the compiled Vault is **7,073 bytes**, up **480 bytes (7.3%)** from KOC1's 6,593. Its separate Receipt is 135 bytes. Both sizes are instantiated scripts. The receive branch skips the 480 signature-chain hashes, but every P2SH spend still carries the Vault's entire redeem script. A bilateral credit carries one copy for each vault.
 
 | Measured transaction | Estimated tx bytes | Compute mass | Transient mass | Storage mass | Txs/block |
 | --- | ---: | ---: | ---: | ---: | ---: |
