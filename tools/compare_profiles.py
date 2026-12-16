@@ -136,6 +136,9 @@ def compile_profile(compiler, source, work):
         raise RuntimeError(f"compiler failed for {work.name}\n{result.stdout}\n{result.stderr}")
     artifact = json.loads((work / "build" / "artifact.json").read_text(encoding="utf-8"))
     plans = artifact["argent"]["template_plan"]["templates"]
+    # Current Argent keys templates by ID. Older artifacts stored a list.
+    if isinstance(plans, dict):
+        plans = plans.values()
     template = next(p for p in plans if p["actor"] == "Vault")["actor_type_handle"]["template"]
     # One byte[32] state field encodes to a one-byte push and 32 bytes.
     return len(template["prefix"]) + 33 + len(template["suffix"])
