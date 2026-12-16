@@ -2,7 +2,12 @@
 
 **Kaspa One-Time Signature Chain** (KOC) authorizes native KAS payments with a 2,080-byte hash-based signature. The receive vault’s **7,073-byte redeem script** verifies the signature and keeps the change under the next signing key. In the benchmark, a self-funded payment to an ordinary Kaspa address takes an estimated 9,530 bytes. The block count assumes the measured amounts, independent vaults and an otherwise empty block. [Receive-vault measurements](docs/receive-vault.md#what-fits-in-a-block)
 
-**Experimental.** For one honestly generated key used to sign at most one payment, forging a different payment with a quantum computer would yield an attack on BLAKE3’s keyed mode, collision resistance, or one-wayness on iterated hash chains. The exact covenant scripts, their compiled behavior and the wallet’s enforcement of one-time use still need independent audit. All measurements come from local execution in Rusty Kaspa’s VM. [Security argument and assumptions](docs/cryptography.md#reduction-to-blake3)
+> [!WARNING]
+> **Research prototype. Do not use with real funds.** This repository explores post-quantum signatures and vault design using Kaspa covenants. The `chain-wallet` CLI is only a tool for exercising the contracts offline. It lacks essential wallet safeguards, and a signing mistake can permanently strand funds.
+
+**We especially welcome critical review** of the [cryptographic argument and its assumptions](docs/cryptography.md#reduction-to-blake3), the [Argent covenants](contracts) and the [generated Silverscript](contracts/generated). The scripts and their compiled behavior still need independent audit. Given the experimental nature of this work, please feel free to [open a public GitHub issue](https://github.com/michaelsutton/kaspa-ots-chain/issues/new) with questions, critiques or security findings.
+
+For one honestly generated key used to sign at most one payment, forging a different payment with a quantum computer would yield an attack on BLAKE3’s keyed mode, collision resistance, or one-wayness on iterated hash chains. All measurements come from local execution in Rusty Kaspa’s VM.
 
 ## How a one-time key becomes a reusable vault
 
