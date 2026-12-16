@@ -316,6 +316,11 @@ fn main() -> Result<()> {
     if benchmark {
         return lamport::run(&contract);
     }
+    let limits = MAINNET_PARAMS.block_mass_limits;
+    println!(
+        "Block mass limits: compute={} transient={} storage={}",
+        limits.compute, limits.transient, limits.storage
+    );
     let [first, rollover] = two_payments(&contract)?;
     report("step 1", &first)?;
     report("step 2 (rollover)", &rollover)?;

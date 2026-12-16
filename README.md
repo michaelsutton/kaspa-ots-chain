@@ -24,8 +24,8 @@ Those 64 short chains sign **one** payment. A second chain links **successive ke
 | Measured in Rusty Kaspa’s VM | KOC1 payment | Packed Lamport payment |
 | --- | ---: | ---: |
 | Cryptographic witness including the next guard | 2,112 B | 16,416 B |
-| Complete input script | 8,711 B | 35,842 B |
-| Executed VM units | 178,511 | 1,804,550 |
+| Complete input script | 8,718 B | 35,842 B |
+| Executed VM units | 178,770 | 1,804,550 |
 
 The 2,080-byte signature consists of 64 chain values and a 32-byte salt. The next guard adds 32 bytes. The complete-input measurements include the actual Argent-compiled scripts. The Lamport baseline sends only the opposite public hash for each secret it reveals. [Reproduce the comparison](docs/measurements.md) · [Why base 16](docs/profiles.md)
 
@@ -55,6 +55,8 @@ cargo test --locked
 ```
 
 The demos use public fixture keys. The compiler writes artifacts and generated Silverscript under `build/`. Once Cargo has cached the dependencies, you can run the same commands with `--offline`.
+
+[Kaspa Vault Lab](tools/vault_lab/README.md) runs the tests, reproduces the signature vectors and checks the published measurement tables against the compiled fixtures. The report lists each transaction's script cost, size and mass.
 
 ## Read the implementation
 
