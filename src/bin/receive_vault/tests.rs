@@ -365,3 +365,65 @@ fn credit_checks_receiver_identity_order_state_and_net_increase() -> Result<()> 
     );
     Ok(())
 }
+
+#[test]
+fn migration_checks_every_ordinary_input_and_funds_one_vault() -> Result<()> {
+    let data = migration::measure(artifact())?;
+    // The Python simulator tests load this same reference. A changed fixture
+    // must be reviewed before refreshing the published numbers.
+    let reference: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tools/migration/launch.json"))?;
+    assert_eq!(data, reference);
+    assert_eq!(data["blocks_per_second"], MAINNET_PARAMS.bps());
+    assert_eq!(data["sompi_per_kas"], 100_000_000);
+    assert_eq!(data["output_sompi"], OPENING_BALANCE);
+    assert_eq!(data["fixture_fee_sompi"], FEE);
+    let profiles = data["profiles"].as_array().unwrap();
+    assert_eq!(profiles.len(), 3);
+    for (row, count) in profiles.iter().zip([1, 4, 16]) {
+        assert_eq!(row["inputs"], count);
+        let units = row["script_units"].as_array().unwrap();
+        assert_eq!(units.len(), count);
+        assert!(units.iter().all(|n| n.as_u64().unwrap() > 0));
+        assert!(row["estimated_tx_bytes"].as_u64().unwrap() > 0);
+        for key in ["compute", "transient", "storage"] {
+            let cost = row["mass"][key].as_u64().unwrap();
+            assert!(cost <= data["limits"][key].as_u64().unwrap());
+        }
+        assert!(
+            row["mass"]["storage"].as_u64().unwrap() < row["mass"]["compute"].as_u64().unwrap()
+        );
+        assert!((1..=FEE).contains(&row["relay_floor_sompi"].as_u64().unwrap()));
+    }
+    Ok(())
+}
+
+#[test]
+fn migration_checks_storage_sensitivity_for_small_single_input_vaults() -> Result<()> {
+    use kaspa_consensus_core::constants::SOMPI_PER_KASPA;
+
+    // Hold the fee, receive policy and transaction shape fixed. The 200 KAS
+    // compute bottleneck cannot be extrapolated to small balances.
+    for (kas, expected_storage, expected_capacity) in
+        [(1, 33_334, 14), (10, 3_048, 164), (18, 1_682, 297)]
+    {
+        let data = migration::measure_at(artifact(), kas * SOMPI_PER_KASPA)?;
+        let row = &data["profiles"][0];
+        assert_eq!(row["inputs"], 1);
+        assert_eq!(row["mass"]["storage"], expected_storage);
+        let capacity = ["compute", "transient", "storage"]
+            .iter()
+            .filter_map(|&key| {
+                data["limits"][key]
+                    .as_u64()?
+                    .checked_div(row["mass"][key].as_u64()?)
+            })
+            .min();
+        assert_eq!(capacity, Some(expected_capacity));
+        assert_eq!(
+            MAINNET_PARAMS.block_mass_limits.storage / expected_storage,
+            expected_capacity
+        );
+    }
+    Ok(())
+}

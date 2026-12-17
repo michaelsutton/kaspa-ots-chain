@@ -1,0 +1,71 @@
+{
+  "blocks_per_second": 10,
+  "fixture_fee_sompi": 50000000,
+  "limits": {
+    "compute": 500000,
+    "storage": 500000,
+    "transient": 1000000
+  },
+  "output_sompi": 20000000000,
+  "profiles": [
+    {
+      "estimated_tx_bytes": 301,
+      "inputs": 1,
+      "mass": {
+        "compute": 1671,
+        "storage": 151,
+        "transient": 1204
+      },
+      "relay_floor_sompi": 167100,
+      "script_units": [
+        100001
+      ]
+    },
+    {
+      "estimated_tx_bytes": 661,
+      "inputs": 4,
+      "mass": {
+        "compute": 5031,
+        "storage": 0,
+        "transient": 2644
+      },
+      "relay_floor_sompi": 503100,
+      "script_units": [
+        100001,
+        100001,
+        100001,
+        100001
+      ]
+    },
+    {
+      "estimated_tx_bytes": 2101,
+      "inputs": 16,
+      "mass": {
+        "compute": 18471,
+        "storage": 0,
+        "transient": 8404
+      },
+      "relay_floor_sompi": 1847100,
+      "script_units": [
+        100001,
+        100001,
+        100001,
+        100001,
+        100001,
+        100001,
+        100001,
+        100001,
+        100001,
+        100001,
+        100001,
+        100001,
+        100001,
+        100001,
+        100001,
+        100001
+      ]
+    }
+  ],
+  "scenario": "ordinary-to-koc2-genesis",
+  "sompi_per_kas": 100000000
+}
