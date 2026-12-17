@@ -429,3 +429,54 @@ fn main() -> ExitCode {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kaspa_ots_chain::ots::verify_v2;
+
+    #[test]
+    fn koc2_resumes_after_reservation_before_signing() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("sender.wallet");
+        let info = init(Profile::Receive, &path, 2)?;
+        let guard = word(info["head"].as_str().ok_or("missing head")?)?;
+        let mut wallet = Wallet::open(&path)?;
+        let slot = wallet.slot(guard)?;
+        let pk = key(wallet.profile, &wallet.master, slot).public_key();
+        let mut payment = Pay {
+            covenant_id: [0x77; 32],
+            guard,
+            previous: wallet.predecessor(slot),
+            min_receive: 100_000_000,
+            payment: 1_000_000_000,
+            allowance: 50_000_000,
+            mode: Mode::Credit,
+            destination: vec![0xaa; 32],
+        };
+        let original = payment.transcript()?;
+
+        // Stop at the durable boundary without generating a witness.
+        wallet.reserve(slot, &original)?;
+        drop(wallet);
+
+        let mut reopened = Wallet::open(&path)?;
+        let reservation = reopened.binding(slot)?.ok_or("lost reservation")?;
+        payment.payment += 1;
+        let error = reopened
+            .reserve_and_sign(guard, slot, &payment.transcript()?)
+            .err()
+            .ok_or("changed payment unexpectedly signed")?;
+        assert!(error.to_string().contains("different spend"));
+        let signature = reopened.reserve_and_sign(guard, slot, &original)?;
+        assert!(verify_v2(pk, &original, &signature));
+        drop(reopened);
+
+        // A second restart must keep the original binding and reproduce its witness.
+        let mut retry = Wallet::open(&path)?;
+        assert_eq!(retry.binding(slot)?, Some(reservation));
+        assert_eq!(retry.reserve_and_sign(guard, slot, &original)?, signature);
+        assert_eq!(retry.binding(slot)?, Some(reservation));
+        Ok(())
+    }
+}
