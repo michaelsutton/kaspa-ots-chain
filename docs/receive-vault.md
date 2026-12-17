@@ -119,3 +119,7 @@ cargo test --locked --all-targets
 ```
 
 The harness builds synthetic funding transactions, runs each input including ordinary signatures in Rusty Kaspa's budgeted VM, and calculates transaction masses using the pinned mainnet parameters. Tests exercise changed payment terms, incorrect receiver ID, donated value below the minimum, altered guard and threshold, split successors, receipt diversion, and reuse after key rotation. The wallet integration tests assemble real witnesses at different observed outpoints and balances. These are offline measurements. The signature construction and covenant have not received an independent cryptographic or protocol audit. [Argent contract](../contracts/receive_vault.ag) · [Shared OTS verifier](../contracts/ots.ag) · [VM harness](../src/bin/receive-vault.rs)
+
+## Modeling migration into a new vault
+
+[The offline migration simulator](../tools/migration/README.md) measures ordinary inputs funding one new KOC2 vault. The payment and top-up figures above describe existing vaults. They do not measure launch costs.
