@@ -5,6 +5,8 @@
 mod assemble;
 #[path = "receive_vault/inbox_demo.rs"]
 mod inbox_demo;
+#[path = "receive_vault/migration.rs"]
+mod migration;
 
 use std::{collections::BTreeMap, error::Error, path::Path};
 
@@ -602,6 +604,13 @@ fn scenario(artifact: &Artifact) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if let Some((command, args)) = args.split_first() {
+        if command == "--migration-demo" && args.is_empty() {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&migration::measure(&compile()?)?)?
+            );
+            return Ok(());
+        }
         if command == "--inbox-demo" {
             return match args {
                 [] => inbox_demo::run(None),
