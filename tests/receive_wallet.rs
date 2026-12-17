@@ -195,6 +195,32 @@ fn wallets_reject_cross_profile_release_and_binding_other_public_fields() -> Res
     Ok(())
 }
 
+fn assemble_payment(
+    file: &Path,
+    txid: &str,
+    index: u32,
+    value: u64,
+) -> Result<(Transaction, UtxoEntry)> {
+    let result = decode(
+        Command::new(env!("CARGO_BIN_EXE_receive-vault"))
+            .arg("--assemble")
+            .arg(file)
+            .args([txid, &index.to_string(), &value.to_string()])
+            .output()?,
+    )?;
+    let tx: Transaction = serde_json::from_value(result["transaction"].clone())?;
+    let spent: UtxoEntry = serde_json::from_value(result["assumed_utxo"].clone())?;
+    assert_eq!(
+        tx.inputs[0].previous_outpoint.transaction_id.to_string(),
+        txid
+    );
+    assert_eq!(tx.inputs[0].previous_outpoint.index, index);
+    assert_eq!(spent.amount, value);
+    assert_eq!(result["fee_sompi"], 50_000_000);
+    assert!(result["script_units"].as_u64().ok_or("missing meter")? > 0);
+    Ok((tx, spent))
+}
+
 #[test]
 fn one_wallet_witness_authorizes_the_same_payment_before_and_after_a_topup() -> Result<()> {
     for mode in ["direct", "receipt"] {
@@ -211,30 +237,112 @@ fn one_wallet_witness_authorizes_the_same_payment_before_and_after_a_topup() -> 
             (0x22, 0, 22_000_000_000u64),
         ] {
             let txid = hex::encode([source; 32]);
-            let result = decode(
-                Command::new(env!("CARGO_BIN_EXE_receive-vault"))
-                    .arg("--assemble")
-                    .arg(&file)
-                    .args([txid.as_str(), &index.to_string(), &value.to_string()])
-                    .output()?,
-            )?;
-            let tx: Transaction = serde_json::from_value(result["transaction"].clone())?;
-            let spent: UtxoEntry = serde_json::from_value(result["assumed_utxo"].clone())?;
-            assert_eq!(
-                tx.inputs[0].previous_outpoint.transaction_id.to_string(),
-                txid
-            );
-            assert_eq!(tx.inputs[0].previous_outpoint.index, index);
-            assert_eq!(spent.amount, value);
+            let (tx, _) = assemble_payment(&file, &txid, index, value)?;
             assert_eq!(tx.outputs[0].value, value - 1_050_000_000);
             assert_eq!(tx.outputs[1].value, 1_000_000_000);
             assert_eq!(tx.outputs[1].covenant.is_some(), mode == "receipt");
-            assert_eq!(result["fee_sompi"], 50_000_000);
-            assert!(result["script_units"].as_u64().ok_or("missing meter")? > 0);
             witnesses.push(tx.inputs[0].signature_script.clone());
         }
         assert_eq!(witnesses[0], witnesses[1]);
     }
+    Ok(())
+}
+
+#[test]
+fn fresh_wallet_spends_the_rollover_output() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let old = dir.path().join("old.wallet");
+    let fresh = dir.path().join("fresh.wallet");
+    let last = decode(command("init-v2", &old).arg("1").output()?)?;
+    let next = decode(command("init-v2", &fresh).arg("2").output()?)?;
+    let guard = last["head"].as_str().ok_or("missing terminal guard")?;
+    let head = next["head"].as_str().ok_or("missing rollover head")?;
+    let file = dir.path().join("signed.json");
+
+    let rollover = decode(
+        signing_command(&old, guard, "20000000000", "direct")
+            .arg(head)
+            .output()?,
+    )?;
+    assert_eq!(rollover["previous"], head);
+    fs::write(&file, serde_json::to_vec(&rollover)?)?;
+    let (first, _) = assemble_payment(&file, &"11".repeat(32), 0, 20_000_000_000)?;
+    let change = &first.outputs[0];
+    let id = change
+        .covenant
+        .ok_or("missing rollover covenant")?
+        .covenant_id;
+    assert_eq!(id.to_string(), "77".repeat(32));
+    assert_eq!(change.value, 18_950_000_000);
+    assert_eq!(
+        decode(command("inspect", &fresh).output()?)?["bound"],
+        false
+    );
+
+    // The assembler reconstructs its input from the new wallet's signed fields.
+    // Check it against the actual output of the old wallet's final payment.
+    let payment =
+        decode(signing_command(&fresh, head, &change.value.to_string(), "direct").output()?)?;
+    fs::write(&file, serde_json::to_vec(&payment)?)?;
+    let (second, spent) = assemble_payment(&file, &first.id().to_string(), 0, change.value)?;
+    assert_eq!(spent.script_public_key, change.script_public_key);
+    assert_eq!(spent.covenant_id, Some(id));
+    assert_eq!(second.outputs[0].covenant.map(|c| c.covenant_id), Some(id));
+    assert_eq!(second.outputs[0].value, 17_900_000_000);
+    assert_eq!(decode(command("inspect", &fresh).output()?)?["bound"], true);
+    Ok(())
+}
+
+#[test]
+fn lost_rollover_job_can_be_reproduced_after_a_deposit() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let old = dir.path().join("old.wallet");
+    let fresh = dir.path().join("fresh.wallet");
+    let last = decode(command("init-v2", &old).arg("1").output()?)?;
+    let next = decode(command("init-v2", &fresh).arg("2").output()?)?;
+    let guard = last["head"].as_str().ok_or("missing terminal guard")?;
+    let head = next["head"].as_str().ok_or("missing rollover head")?;
+    let sign = |balance: &str, successor: &str| {
+        signing_command(&old, guard, balance, "direct")
+            .arg(successor)
+            .output()
+    };
+
+    // Keep only a fingerprint for comparison. No signed job is saved.
+    let fingerprint = {
+        let job = decode(sign("20000000000", head)?)?;
+        blake3::hash(&serde_json::to_vec(&job)?)
+    };
+    let journal = blake3::hash(&fs::read(&old)?);
+    let status = decode(command("inspect", &old).arg(guard).output()?)?;
+    assert_eq!(status["bound"], true);
+    assert_eq!(status["rollover_required"], true);
+
+    // A replacement wallet chosen after the interruption changes the payment.
+    let other = dir.path().join("other.wallet");
+    let alternate = decode(command("init-v2", &other).arg("2").output()?)?;
+    let wrong_head = alternate["head"].as_str().ok_or("missing alternate head")?;
+    refuses(sign("22000000000", wrong_head)?, "different spend");
+
+    let reopened = decode(command("inspect", &fresh).output()?)?;
+    let original_head = reopened["head"].as_str().ok_or("missing original head")?;
+    let retried = decode(sign("22000000000", original_head)?)?;
+    let bytes = serde_json::to_vec(&retried)?;
+    assert_eq!(blake3::hash(&bytes), fingerprint);
+    assert_eq!(blake3::hash(&fs::read(&old)?), journal);
+    assert_eq!(
+        decode(command("inspect", &fresh).output()?)?["bound"],
+        false
+    );
+
+    let file = dir.path().join("retried.json");
+    fs::write(&file, bytes)?;
+    let (tx, spent) = assemble_payment(&file, &"22".repeat(32), 3, 22_000_000_000)?;
+    let id = spent.covenant_id.ok_or("missing input covenant")?;
+    assert_eq!(id.to_string(), "77".repeat(32));
+    assert_eq!(tx.outputs[0].covenant.map(|c| c.covenant_id), Some(id));
+    assert_eq!(tx.outputs[0].value, 20_950_000_000);
+    assert_eq!(tx.outputs[1].value, 1_000_000_000);
     Ok(())
 }
 

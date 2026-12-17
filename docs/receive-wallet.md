@@ -53,3 +53,31 @@ The wallet preflights the supplied sender balance and rejects a debit that leave
 Treat publication of a payment witness as irreversible authorization, including when a borrow confirms first. A different destination or debit needs a fresh key after the authorized payment advances the guard. A provisional or absent confirmation does not make another signature safe. One key epoch must have a single live authority. Never initialize independent vaults with a reused guard or restore a pre-signing wallet snapshot.
 
 The wallet is an offline fixture signer. Operators must discover and validate real UTXOs independently. The journal assumes one trusted local file, a filesystem that honors OS locks and durable writes, and no rollback or cloning. [Wallet storage and failure behavior](wallet.md)
+
+## Retrying an interrupted KOC2 payment
+
+The journal stores a digest of the payment terms. Keep the original plan separately, including the replacement head for a terminal payment. `inspect FILE CURRENT_GUARD` reports the local reservation for that guard. Omitting the guard selects the initial head. A bound slot alone cannot tell you whether the signer returned a signature or whether the payment confirmed.
+
+| What happened in the offline demo | What the current signer supports |
+| --- | --- |
+| The reservation was saved, but signing stopped before producing a witness. | Reopen the original, up-to-date journal and retry the same terms. The slot stays bound even if no signature reached the caller. |
+| The signed JSON was lost during rollover. | With the original plan and both wallet files intact, read the same replacement head from the new wallet. Repeat the original authorization with the old wallet. Choosing a different replacement head changes the signed terms. |
+| A deposit arrived while the payment was pending. | If the covenant ID, guard and policy still match, the higher observed balance can be supplied on retry. Assemble against the updated outpoint and amount. |
+| The guard advanced, the journal is damaged or stale, or the original terms are unknown. | Stop. The CLI cannot determine the live state or reconstruct a missing plan from its digest. Never roll back the journal or clear a reservation. |
+
+These retries reproduce a single authorization. The [proposed recovery transition](wallet.md#design-note-for-recovery) would advance past a slot without completing its payment. The current contracts have no such operation.
+
+## Recovery research
+
+Run the current offline wallet tests and the separate proposal model with
+
+```sh
+cargo test --locked --bin chain-wallet --test receive_wallet --test wallet_journal
+cargo test --locked --test recovery_model
+```
+
+[The model](../tests/recovery_model.rs) assumes an authenticated, nonterminal successor and a verified recovery authorization for one vault and guard. It changes only the guard. All deposits stay in the vault, and an external input covers a positive fixture fee. The examples use abstract units. The model contains no secret derivation, witness verification, chain tracking or contract changes.
+
+A signed payment can win the race with a recovery. Either outcome can be reversed by a reorganization. Both paths can reach the same successor guard with different balances. In the model, a previously authorized follow-up payment can still execute on the replacement branch if the remaining balance covers it. Observing the successor guard alone cannot establish which earlier payment was included. Retrying recovery cannot cancel a disclosed payment. The model requires the original vault ID, guard and receive minimum to match. The model stops at the last slot because the current terminal link has no committed next head.
+
+Even after a hypothetical recovery, a stale backup alone cannot establish that the next key is unused. Resuming signing would require authenticated live state, exclusive control and independent evidence of prior reservations. How to establish those guarantees and how to commit a terminal successor remain open questions. Neither the tests nor the model make restored backups safe for signing.
